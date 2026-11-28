@@ -223,8 +223,10 @@ export function dynamoStore({
                 stuck.push(...(page.Items ?? []));
                 ExclusiveStartKey = page.LastEvaluatedKey;
             } while (ExclusiveStartKey);
-            return [...(queued.Items ?? []), ...stuck].map(plain)
-                .sort((a, b) => a.signedUpAt.localeCompare(b.signedUpAt)).slice(0, limit);
+            // The index can lag a status change, so a row just moved between "queued" and "inviting"
+            // may be in both answers: keep each address once, or a run would try the same person twice
+            const once = new Map([...(queued.Items ?? []), ...stuck].map(plain).map((r) => [r.email, r]));
+            return [...once.values()].sort((a, b) => a.signedUpAt.localeCompare(b.signedUpAt)).slice(0, limit);
         },
 
         // Takes one from a counter that allows `max`; false when it's used up.
