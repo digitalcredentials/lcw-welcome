@@ -523,6 +523,7 @@ const sendFailures = [
     ["throttling (a 429)", { errorName: "TooManyRequestsException", status: 429 }, 0],
     ["never connecting", { errorName: "Error", status: null, code: "ECONNREFUSED" }, 0],
     ["an unreachable host (which can cut off a connection SES already got the email on)", { errorName: "Error", status: null, code: "EHOSTUNREACH" }, 1],
+    ["an unreachable network (the same)", { errorName: "Error", status: null, code: "ENETUNREACH" }, 1],
     ["no AWS credentials (before sending)", { errorName: "CredentialsProviderError", status: null }, 0]
 ];
 for (const [label, how, counted] of sendFailures) {
