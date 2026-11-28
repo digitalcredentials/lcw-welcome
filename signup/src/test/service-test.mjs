@@ -521,7 +521,9 @@ const sendFailures = [
     ["a dropped connection", { errorName: "Error", status: null, code: "ECONNRESET" }, 1],
     ["a 5xx from SES", { errorName: "InternalFailure", status: 500 }, 1],
     ["throttling (a 429)", { errorName: "TooManyRequestsException", status: 429 }, 0],
-    ["never connecting", { errorName: "Error", status: null, code: "ECONNREFUSED" }, 0]
+    ["never connecting", { errorName: "Error", status: null, code: "ECONNREFUSED" }, 0],
+    ["an unreachable network", { errorName: "Error", status: null, code: "EHOSTUNREACH" }, 0],
+    ["no AWS credentials (before sending)", { errorName: "CredentialsProviderError", status: null }, 0]
 ];
 for (const [label, how, counted] of sendFailures) {
     const t = setup({ autoInviteLimit: 1 });

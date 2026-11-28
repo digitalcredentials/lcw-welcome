@@ -21,7 +21,8 @@ export function apiKeyReader({ name = process.env.API_KEY_PARAMETER, ssm = new S
         }
         return cached;
     };
-    // Called when lcw-back-end rejects the key, so the next try reads it again instead of waiting out the 5 minutes
+    // Called when lcw-back-end rejects the key, so the next try reads it again instead of waiting out the 5 minutes.
+    // A key that stays wrong costs a read per invite, but "invite the next N" stops after 3 failures in a row.
     read.forget = () => { cached = undefined; };
     return read;
 }
@@ -45,15 +46,28 @@ export function codeMinter({ url = process.env.REGISTRATION_CODES_URL, apiKey, f
 
 // Sends one email. Gives up after timeoutMs, so a stalled send fails while
 // there's still time to put the sign-up back, well inside the function's timeout.
-// One try only: the SDK's own retries could send an email SES had already
-// accepted a second time, uncounted. A failed send is put back and tried again
-// by the service instead, which counts it.
-export function sesMailer({ from = process.env.FROM_EMAIL, ses = new SESv2Client({ maxAttempts: 1 }), timeoutMs = 4000 } = {}) {
+// The SDK's own retries are off: they'd also retry a send that may have gone
+// (a dropped connection, a 5xx), sending it twice, uncounted. Such a send is put
+// back and tried again by the service instead, which counts it. Only a throttled
+// send (a 429, so surely not sent) is tried again here, up to 3 tries in all,
+// within the same time limit.
+export function sesMailer({ from = process.env.FROM_EMAIL, ses = new SESv2Client({ maxAttempts: 1 }), timeoutMs = 4000, throttledWaitMs = 250 } = {}) {
     return async ({ to, subject, text, html }) => {
-        await ses.send(new SendEmailCommand({
-            FromEmailAddress: from,
-            Destination: { ToAddresses: [to] },
-            Content: { Simple: { Subject: { Data: subject, Charset: "UTF-8" }, Body: { Text: { Data: text, Charset: "UTF-8" }, Html: { Data: html, Charset: "UTF-8" } } } }
-        }), { abortSignal: AbortSignal.timeout(timeoutMs) });
+        const abortSignal = AbortSignal.timeout(timeoutMs);
+        for (let tries = 1; ; tries++) {
+            try {
+                await ses.send(new SendEmailCommand({
+                    FromEmailAddress: from,
+                    Destination: { ToAddresses: [to] },
+                    Content: { Simple: { Subject: { Data: subject, Charset: "UTF-8" }, Body: { Text: { Data: text, Charset: "UTF-8" }, Html: { Data: html, Charset: "UTF-8" } } } }
+                }), { abortSignal });
+                return;
+            } catch (error) {
+                if (error?.$metadata?.httpStatusCode !== 429 || tries >= 3) throw error;
+                await new Promise((resolve) => setTimeout(resolve, throttledWaitMs * tries));
+                // Out of time while waiting: answer the throttling, which surely didn't send, not a timeout, which may have
+                if (abortSignal.aborted) throw error;
+            }
+        }
     };
 }

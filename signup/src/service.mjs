@@ -58,14 +58,16 @@ const NEEDS_TO_MINT_MS = 17_000, NEEDS_TO_SEND_MS = 8_000;
 const aboutTheAddress = (error) => error?.name === "BadRequestException";
 // Whether a code's expiry date has passed
 const expired = (expiresAt, now) => Boolean(expiresAt) && Date.parse(expiresAt) <= now.getTime();
-// Whether SES may have sent an email whose send failed. It surely didn't only if
-// SES answered with a 4xx (refused, throttled, sending paused) or the connection
-// was never made. Anything else (a timeout, a dropped connection, a 5xx) may have
-// gone, so it stays counted and the limits are never passed.
-const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
+// Whether SES may have sent an email whose send failed. It surely didn't if SES
+// answered with a 4xx (refused, throttled, sending paused), the connection was
+// never made, or the SDK failed before sending (no credentials). Anything else (a
+// timeout, a dropped connection, a 5xx, an error not known here) may have gone, so
+// it stays counted and the limits are never passed, at the cost of erring high.
+const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"]);
+const BEFORE_SENDING = new Set(["CredentialsProviderError"]);
 const mayHaveGone = (error) => {
     const status = error?.$metadata?.httpStatusCode;
-    return !(status >= 400 && status < 500) && !NEVER_CONNECTED.has(error?.code);
+    return !(status >= 400 && status < 500) && !NEVER_CONNECTED.has(error?.code) && !BEFORE_SENDING.has(error?.name);
 };
 
 // An error as one line for the logs, with any email address taken out (SES's
@@ -176,8 +178,9 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
                 await store.saveCode(email, made, claimedAt);
                 codes = made;
             }
+            const message = { to: email, ...inviteEmail(codes) };   // made first, so an error making it isn't taken for a send that may have gone
             step = "sending the email";
-            await sendEmail({ to: email, ...inviteEmail(codes) });
+            await sendEmail(message);
         } catch (error) {
             log.error(`INVITE_FAILED for a sign-up (${step}):`, describeError(error));
             // Only SES refusing this address counts against the person
@@ -298,6 +301,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         const resends = `resends#${day(now)}`;
         let taken = false;
         try {
+            const message = { to: email, ...inviteEmail(row) };   // made first, as in inviteOne
             // Re-sent within the gap, or re-sent maxResends times already
             if (!(await store.markEmailed(email, at, before, config.maxResends))) return ok;
             if (!(await store.take(resends, config.resendDailyCap, epoch(new Date(now.getTime() + 2 * 86_400_000))))) {
@@ -306,7 +310,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
                 return ok;
             }
             taken = true;
-            await sendEmail({ to: email, ...inviteEmail(row) });
+            await sendEmail(message);
         } catch (error) {
             log.error("INVITE_FAILED re-sending an invite:", describeError(error));
             // If SES may have sent it, it stays counted, so the re-send limits are never passed
