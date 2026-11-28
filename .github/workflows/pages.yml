@@ -29,6 +29,14 @@ jobs:
       - run: npm ci
       - run: npx playwright install --with-deps chromium firefox
       - run: npm test
+      # If a page test fails, keep its trace. To look into it: download "playwright-traces" from the run's Summary page,
+      # unzip it, and run `npx playwright show-trace <the trace.zip in the failed test's folder>`
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: test-results/
+          retention-days: 14
       - name: Test the sign-up service
         working-directory: signup/src
         run: npm ci && npm test && npm run test:dynamodb
