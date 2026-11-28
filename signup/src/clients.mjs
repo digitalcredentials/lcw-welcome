@@ -63,8 +63,12 @@ export function sesMailer({ from = process.env.FROM_EMAIL, ses = new SESv2Client
                 }), { abortSignal });
                 return;
             } catch (error) {
-                if (error?.$metadata?.httpStatusCode !== 429 || tries >= 3) throw error;
-                await new Promise((resolve) => setTimeout(resolve, throttledWaitMs * tries));
+                if (error?.$metadata?.httpStatusCode !== 429 || tries >= 3 || abortSignal.aborted) throw error;
+                // Waits, but no longer than the time limit allows
+                await new Promise((resolve) => {
+                    const timer = setTimeout(resolve, throttledWaitMs * tries);
+                    abortSignal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+                });
                 // Out of time while waiting: answer the throttling, which surely didn't send, not a timeout, which may have
                 if (abortSignal.aborted) throw error;
             }

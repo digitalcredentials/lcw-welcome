@@ -63,7 +63,8 @@ const expired = (expiresAt, now) => Boolean(expiresAt) && Date.parse(expiresAt) 
 // never made, or the SDK failed before sending (no credentials). Anything else (a
 // timeout, a dropped connection, a 5xx, an error not known here) may have gone, so
 // it stays counted and the limits are never passed, at the cost of erring high.
-const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "EHOSTUNREACH", "ENETUNREACH"]);
+// (Only codes that can't happen once connected: an unreachable host can also cut off a reused connection after SES got the email.)
+const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
 const BEFORE_SENDING = new Set(["CredentialsProviderError"]);
 const mayHaveGone = (error) => {
     const status = error?.$metadata?.httpStatusCode;
@@ -178,7 +179,8 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
                 await store.saveCode(email, made, claimedAt);
                 codes = made;
             }
-            const message = { to: email, ...inviteEmail(codes) };   // made first, so an error making it isn't taken for a send that may have gone
+            step = "making the email";   // before sending, so an error making it isn't taken for a send that may have gone
+            const message = { to: email, ...inviteEmail(codes) };
             step = "sending the email";
             await sendEmail(message);
         } catch (error) {
@@ -299,9 +301,15 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         // Re-sends have their own daily cap, apart from the invites' one, so
         // re-sending to invited addresses can't stop invites for the day
         const resends = `resends#${day(now)}`;
+        let message;
+        try {
+            message = { to: email, ...inviteEmail(row) };
+        } catch (error) {
+            log.error("INVITE_FAILED: couldn't make a re-send's email:", describeError(error));
+            return ok;
+        }
         let taken = false;
         try {
-            const message = { to: email, ...inviteEmail(row) };   // made first, as in inviteOne
             // Re-sent within the gap, or re-sent maxResends times already
             if (!(await store.markEmailed(email, at, before, config.maxResends))) return ok;
             if (!(await store.take(resends, config.resendDailyCap, epoch(new Date(now.getTime() + 2 * 86_400_000))))) {
