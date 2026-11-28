@@ -12,7 +12,7 @@ const KEY_CACHE_MS = 5 * 60 * 1000;
 // the page, the repo or a log.
 export function apiKeyReader({ name = process.env.API_KEY_PARAMETER, ssm = new SSMClient() } = {}) {
     let cached, cachedAt = 0;
-    return async () => {
+    const read = async () => {
         if (!cached || Date.now() - cachedAt > KEY_CACHE_MS) {
             const { Parameter } = await ssm.send(new GetParameterCommand({ Name: name, WithDecryption: true }), { abortSignal: AbortSignal.timeout(2000) });
             if (!Parameter?.Value) throw new Error("The API key parameter is empty");
@@ -21,6 +21,9 @@ export function apiKeyReader({ name = process.env.API_KEY_PARAMETER, ssm = new S
         }
         return cached;
     };
+    // Called when lcw-back-end rejects the key, so the next try reads it again instead of waiting out the 5 minutes
+    read.forget = () => { cached = undefined; };
+    return read;
 }
 
 // Makes one person's code. Answers { code, link, expiresAt }; throws if lcw-back-end didn't make one.
@@ -32,6 +35,7 @@ export function codeMinter({ url = process.env.REGISTRATION_CODES_URL, apiKey, f
             body: JSON.stringify({ issuedTo: email }),
             signal: AbortSignal.timeout(timeoutMs)
         });
+        if (response.status === 401 || response.status === 403) apiKey.forget?.();
         if (response.status !== 201) throw Object.assign(new Error(`POST /registration-codes answered ${response.status}`), { status: response.status });
         const { code, link, expiresAt } = await response.json();
         if (typeof code !== "string" || typeof link !== "string") throw new Error("POST /registration-codes answered without a code and link");
@@ -41,7 +45,10 @@ export function codeMinter({ url = process.env.REGISTRATION_CODES_URL, apiKey, f
 
 // Sends one email. Gives up after timeoutMs, so a stalled send fails while
 // there's still time to put the sign-up back, well inside the function's timeout.
-export function sesMailer({ from = process.env.FROM_EMAIL, ses = new SESv2Client(), timeoutMs = 4000 } = {}) {
+// One try only: the SDK's own retries could send an email SES had already
+// accepted a second time, uncounted. A failed send is put back and tried again
+// by the service instead, which counts it.
+export function sesMailer({ from = process.env.FROM_EMAIL, ses = new SESv2Client({ maxAttempts: 1 }), timeoutMs = 4000 } = {}) {
     return async ({ to, subject, text, html }) => {
         await ses.send(new SendEmailCommand({
             FromEmailAddress: from,

@@ -27,6 +27,36 @@ const { check, done } = checker();
     ssm.restore();
 }
 
+// --- A key lcw-back-end rejects is read again on the next try, not kept for 5 minutes
+{
+    const ssm = mockClient(SSMClient);
+    let value = "old-key";
+    ssm.on(GetParameterCommand).callsFake(() => ({ Parameter: { Value: value } }));
+    const apiKey = apiKeyReader({ name: "/x", ssm: new SSMClient({ region: "us-east-1" }) });
+    let accepts = "new-key", status = 401;
+    const sent = [];
+    const fetchImpl = async (url, init) => {
+        sent.push(init.headers["x-api-key"]);
+        const ok = init.headers["x-api-key"] === accepts;
+        return { status: ok ? 201 : status, json: async () => ({ code: "LCW-A", link: "https://w.example/#/register?code=LCW-A" }) };
+    };
+    const mint = codeMinter({ url: "https://api.example/registration-codes", apiKey, fetchImpl });
+    // Answers the code made, or "rejected", so a wrong answer is reported here instead of crashing the test
+    const tryMint = () => mint("ann@example.org").then((m) => m.code, () => "rejected");
+    const first = await tryMint();
+    value = "new-key";   // the team replaces the key
+    const second = await tryMint();
+    check("after a 401, the next try reads the key again and uses the new one", first === "rejected" && second === "LCW-A" && sent.join() === "old-key,new-key" && ssm.commandCalls(GetParameterCommand).length === 2, sent);
+    status = 403; accepts = "newer-key"; value = "newer-key";
+    const third = await tryMint(), fourth = await tryMint();
+    check("...and after a 403", third === "rejected" && fourth === "LCW-A" && sent.slice(2).join() === "new-key,newer-key", sent);
+    status = 500; accepts = "none"; value = "other-key";
+    const before = ssm.commandCalls(GetParameterCommand).length;
+    await tryMint(); await tryMint();
+    check("...but a 500 (an outage, not the key) doesn't make it read the key again", ssm.commandCalls(GetParameterCommand).length === before && sent.slice(4).join() === "newer-key,newer-key", sent);
+    ssm.restore();
+}
+
 // --- POST /registration-codes
 {
     const requests = [];
@@ -81,6 +111,51 @@ const { check, done } = checker();
     check("a send SES never answers fails after the time limit, as an AbortError or TimeoutError", ["AbortError", "TimeoutError"].includes(error?.name) && took >= 250 && took < 3000, { took, error: error?.name });
     sockets.forEach((socket) => socket.destroy());
     server.close();
+}
+
+// --- How the real SDK reports each way a send can fail, which service.mjs relies on to tell
+// "may have gone" (no answer, or a 5xx: stays counted) from "surely didn't" (a 4xx, or never
+// connecting: given back). And the default SES client tries once: the SDK's own retries could
+// send an email SES already accepted a second time.
+{
+    const { createServer } = await import("node:http");
+    const net = await import("node:net");
+    const saved = { ...process.env };
+    Object.assign(process.env, { AWS_REGION: "us-east-1", AWS_ACCESS_KEY_ID: "x", AWS_SECRET_ACCESS_KEY: "x" });
+    delete process.env.AWS_PROFILE;
+    const failSend = async (endpoint) => {
+        process.env.AWS_ENDPOINT_URL_SESV2 = endpoint;
+        const send = sesMailer({ from: "support@lcw.app" });   // the default client, as deployed
+        try { await send({ to: "ann@example.org", subject: "S", text: "T", html: "H" }); } catch (error) { return error; }
+    };
+    let tries = 0;
+    const answers = {
+        "/drop": (req, res) => req.socket.destroy(),
+        "/500": (req, res) => res.writeHead(500, { "Content-Type": "application/json", "x-amzn-ErrorType": "InternalFailure" }).end('{"message":"oops"}'),
+        "/400": (req, res) => res.writeHead(400, { "Content-Type": "application/json", "x-amzn-ErrorType": "BadRequestException" }).end('{"message":"Illegal address"}')
+    };
+    const server = createServer((req, res) => { tries++; answers[req.url.split("/v2")[0]](req, res); });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    const result = {};
+    for (const path of Object.keys(answers)) {
+        tries = 0;
+        const error = await failSend(base + path);
+        result[path] = { status: error?.$metadata?.httpStatusCode, code: error?.code, name: error?.name, tries };
+    }
+    server.close();
+    const closed = net.createServer();
+    await new Promise((resolve) => closed.listen(0, "127.0.0.1", resolve));
+    const closedPort = closed.address().port;
+    await new Promise((resolve) => closed.close(resolve));
+    const refused = await failSend(`http://127.0.0.1:${closedPort}`);
+    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+    Object.assign(process.env, saved);
+    check("the default SES client tries a send once, never retrying it", Object.values(result).every((r) => r.tries === 1), result);
+    check("a dropped connection comes back with no status (so it may have gone)", result["/drop"].status === undefined && result["/drop"].name !== undefined, result["/drop"]);
+    check("a 5xx comes back with its status (so it may have gone)", result["/500"].status === 500, result["/500"]);
+    check("a refusal comes back as BadRequestException with status 400 (so it surely didn't go)", result["/400"].status === 400 && result["/400"].name === "BadRequestException", result["/400"]);
+    check("a connection never made comes back as ECONNREFUSED, with no status (so it surely didn't go)", refused?.code === "ECONNREFUSED" && refused?.$metadata?.httpStatusCode === undefined, { code: refused?.code, name: refused?.name });
 }
 
 // --- A stalled table call gives up too, after its tries

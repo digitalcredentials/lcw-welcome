@@ -174,11 +174,16 @@ Resources:
       RetentionInDays: 30
 
   # One row per email address. The status-index lists the queue in sign-up order.
+  # Both tables are kept if the stack is deleted, and can't be deleted by mistake: losing
+  # them loses the queue and restarts the first-100 count (README, "Removing the stack").
   SignupsTable:
     Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       TableName: lcw-welcome-signups
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
       PointInTimeRecoverySpecification:
         PointInTimeRecoveryEnabled: true
       AttributeDefinitions:
@@ -204,9 +209,12 @@ Resources:
   # The first-100 count, each day's emails, and each IP address's sign-ups this hour
   CountersTable:
     Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       TableName: lcw-welcome-counters
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
       AttributeDefinitions:
         - AttributeName: key
           AttributeType: S

@@ -516,6 +516,31 @@ for (const what of ["mintCode", "sendEmail"]) {
     const row = t.store.signups.get("p1@example.org");
     check("a re-send that timed out (SES may have sent it) stays counted, for the address and the day", row.resends === 1 && row.lastEmailedAt === t.clock().toISOString() && t.store.counters.get("resends#2026-12-15") === 1);
 }
+// What else may have gone: anything but a 4xx answer from SES or never connecting
+const sendFailures = [
+    ["a dropped connection", { errorName: "Error", status: null, code: "ECONNRESET" }, 1],
+    ["a 5xx from SES", { errorName: "InternalFailure", status: 500 }, 1],
+    ["throttling (a 429)", { errorName: "TooManyRequestsException", status: 429 }, 0],
+    ["never connecting", { errorName: "Error", status: null, code: "ECONNREFUSED" }, 0]
+];
+for (const [label, how, counted] of sendFailures) {
+    const t = setup({ autoInviteLimit: 1 });
+    Object.assign(t.sendEmail, { fail: true }, how);
+    await t.signUp(person(1));
+    const row = t.store.signups.get("p1@example.org");
+    check(`an invite whose send failed with ${label}: back in the queue, not counted against them, and today's email ${counted ? "stays counted (it may have gone)" : "given back (it surely didn't go)"}`,
+        row.status === "queued" && row.failures === undefined && (t.store.counters.get("emails#2026-12-15") ?? 0) === counted, { row, emails: t.store.counters.get("emails#2026-12-15") });
+}
+for (const [label, how, counted] of sendFailures) {
+    const t = setup({ autoInviteLimit: 1 });
+    await t.signUp(person(1));
+    t.clock.advance(2 * HOUR);
+    Object.assign(t.sendEmail, { fail: true }, how);
+    await t.signUp(person(1));
+    const row = t.store.signups.get("p1@example.org");
+    check(`a re-send that failed with ${label} ${counted ? "stays counted" : "is undone"}, for the address and the day`,
+        (row.resends ?? 0) === counted && (t.store.counters.get("resends#2026-12-15") ?? 0) === counted, { resends: row.resends, today: t.store.counters.get("resends#2026-12-15") });
+}
 {
     // Two requests deciding the same place at once (possible only after an earlier error cut one short)
     const t = setup({ autoInviteLimit: 3 });
