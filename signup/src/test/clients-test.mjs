@@ -1,4 +1,5 @@
-// The calls outside the service's tables: the API key, POST /registration-codes and SES.
+// The calls outside the service's tables (the API key, POST /registration-codes and SES), and the
+// table client and store where no DynamoDB is needed (time limits, the queue listing each address once).
 //   cd signup/src && npm test
 import { SSMClient, GetParameterCommand } from "@aws-sdk/client-ssm";
 import { SESv2Client, SendEmailCommand } from "@aws-sdk/client-sesv2";
@@ -175,13 +176,13 @@ const { check, done } = checker();
 {
     let tries = 0;
     const ses = { send: async () => { tries++; throw Object.assign(new Error("slow down"), { name: "TooManyRequestsException", $metadata: { httpStatusCode: 429 } }); } };
-    const send = sesMailer({ from: "support@lcw.app", ses, timeoutMs: 50, throttledWaitMs: 400 });
+    const send = sesMailer({ from: "support@lcw.app", ses, timeoutMs: 50, throttledWaitMs: 3000 });
     let error;
     const started = Date.now();
     try { await send({ to: "ann@example.org", subject: "S", text: "T", html: "H" }); } catch (e) { error = e; }
     const took = Date.now() - started;
     check("a throttled send that runs out of time while waiting fails with its 429, not as a timeout, without trying again", error?.$metadata?.httpStatusCode === 429 && tries === 1, { tries, error: error?.name });
-    check("...as soon as the time limit is up, not once the wait is over", took < 300, { took });
+    check("...as soon as the time limit is up, not once the wait is over", took < 1500, { took });
 }
 // --- Every throttled try shares the send's one time limit
 {

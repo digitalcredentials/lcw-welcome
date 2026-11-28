@@ -66,8 +66,9 @@ export function sesMailer({ from = process.env.FROM_EMAIL, ses = new SESv2Client
                 if (error?.$metadata?.httpStatusCode !== 429 || tries >= 3 || abortSignal.aborted) throw error;
                 // Waits, but no longer than the time limit allows
                 await new Promise((resolve) => {
-                    const timer = setTimeout(resolve, throttledWaitMs * tries);
-                    abortSignal.addEventListener("abort", () => { clearTimeout(timer); resolve(); }, { once: true });
+                    const done = () => { clearTimeout(timer); abortSignal.removeEventListener("abort", done); resolve(); };
+                    const timer = setTimeout(done, throttledWaitMs * tries);
+                    abortSignal.addEventListener("abort", done, { once: true });
                 });
                 // Out of time while waiting: answer the throttling, which surely didn't send, not a timeout, which may have
                 if (abortSignal.aborted) throw error;
