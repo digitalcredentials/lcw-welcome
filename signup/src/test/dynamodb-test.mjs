@@ -6,13 +6,15 @@
 //   cd signup/src && DYNAMODB_ENDPOINT=http://localhost:8000 npm run test:dynamodb
 //
 // The tables are made here with the same keys and index as template.yaml.
-import { DynamoDBClient, CreateTableCommand, DeleteTableCommand, GetItemCommand } from "@aws-sdk/client-dynamodb";
-import { dynamoStore } from "../store.mjs";
+import { CreateTableCommand, DeleteTableCommand, GetItemCommand } from "@aws-sdk/client-dynamodb";
+import { dynamoStore, tableClient } from "../store.mjs";
 import { makeService } from "../service.mjs";
 import { fakeMinter, fakeMailer, quietLog, manualClock, checker } from "./helpers.mjs";
 
 const endpoint = process.env.DYNAMODB_ENDPOINT ?? "http://localhost:8000";
-const client = new DynamoDBClient({ endpoint, region: "us-east-1", credentials: { accessKeyId: "local", secretAccessKey: "local" } });
+// The deployed client's settings (one try, so nothing here passes only on a retry), with
+// longer to answer, as DynamoDB Local is slower than DynamoDB with many requests at once
+const client = tableClient({ endpoint, requestTimeout: 5000, region: "us-east-1", credentials: { accessKeyId: "local", secretAccessKey: "local" } });
 const { check, done } = checker();
 
 async function freshTables(suffix) {

@@ -24,7 +24,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          # The sign-up service runs on nodejs24.x (template.yaml), so test on the same
+          node-version: 24
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium firefox

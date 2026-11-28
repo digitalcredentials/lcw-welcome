@@ -152,7 +152,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         const row = await store.claim(email, claimedAt, staleBefore(now));
         if (!row) return "skipped";
         if (timeLeft() < (row.code && !expired(row.expiresAt, now) ? NEEDS_TO_SEND_MS : NEEDS_TO_MINT_MS)) {
-            log.error("INVITE_FAILED: an invite wasn't started, as there wasn't enough time left in this request. The person keeps their place; run \"invite the next N\" to invite them");
+            log.error("INVITE_FAILED: an invite wasn't started, as there wasn't enough time left. The person keeps their place, and the next \"invite the next N\" invites them (start it once any run going now has finished)");
             await putBack(email, now, claimedAt, { emailTaken: false });
             return "late";
         }
@@ -233,7 +233,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
     // Every accepted sign-up gets the same answer, so the page can't be used to
     // learn whether an address has signed up before. (The one exception, a 503
     // while that address's own sign-up is still being handled, lasts about a
-    // second, or 30 seconds after an error.) timeLeft() is the function's time left.
+    // second, or 35 seconds after an error: UNDECIDED_AFTER_MS.) timeLeft() is the function's time left.
     async function signUp(input, ip, timeLeft = () => Infinity) {
         const ok = { status: 202, body: { ok: true } };
         if (typeof input !== "object" || input === null) return { status: 400, body: { error: "Send a JSON object." } };
