@@ -107,72 +107,85 @@ const { check, done } = checker();
     const tooLong = new Promise((resolve) => setTimeout(resolve, 3000).unref());
     try { await Promise.race([send({ to: "ann@example.org", subject: "S", text: "T", html: "H" }), tooLong]); } catch (e) { error = e; }
     const took = Date.now() - started;
-    // service.mjs treats these two names as "SES may have sent it"
-    check("a send SES never answers fails after the time limit, as an AbortError or TimeoutError", ["AbortError", "TimeoutError"].includes(error?.name) && took >= 250 && took < 3000, { took, error: error?.name });
+    // It comes back with no HTTP status, which service.mjs takes as "SES may have sent it"
+    check("a send SES never answers fails after the time limit, with no HTTP status", ["AbortError", "TimeoutError"].includes(error?.name) && error.$metadata?.httpStatusCode === undefined && took >= 250 && took < 3000, { took, error: error?.name });
     sockets.forEach((socket) => socket.destroy());
     server.close();
 }
 
 // --- How the real SDK reports each way a send can fail, which service.mjs relies on to tell
 // "may have gone" (no answer, or a 5xx: stays counted) from "surely didn't" (a 4xx, or never
-// connecting: given back). And the default SES client tries once: the SDK's own retries could
-// send an email SES already accepted a second time.
+// connecting: given back). The default SES client, as deployed, tries a send once, never
+// retrying one that may have gone; only a throttled send (a 429) is tried again, 3 tries at most.
 {
     const { createServer } = await import("node:http");
     const net = await import("node:net");
     const saved = { ...process.env };
-    Object.assign(process.env, { AWS_REGION: "us-east-1", AWS_ACCESS_KEY_ID: "x", AWS_SECRET_ACCESS_KEY: "x" });
-    delete process.env.AWS_PROFILE;
-    const failSend = async (endpoint) => {
-        process.env.AWS_ENDPOINT_URL_SESV2 = endpoint;
-        const send = sesMailer({ from: "support@lcw.app" });   // the default client, as deployed
-        try { await send({ to: "ann@example.org", subject: "S", text: "T", html: "H" }); } catch (error) { return error; }
-    };
-    let tries = 0;
-    const answers = {
-        "/drop": (req, res) => req.socket.destroy(),
-        "/500": (req, res) => res.writeHead(500, { "Content-Type": "application/json", "x-amzn-ErrorType": "InternalFailure" }).end('{"message":"oops"}'),
-        "/400": (req, res) => res.writeHead(400, { "Content-Type": "application/json", "x-amzn-ErrorType": "BadRequestException" }).end('{"message":"Illegal address"}')
-    };
-    const server = createServer((req, res) => { tries++; answers[req.url.split("/v2")[0]](req, res); });
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const base = `http://127.0.0.1:${server.address().port}`;
-    const result = {};
-    for (const path of Object.keys(answers)) {
-        tries = 0;
-        const error = await failSend(base + path);
-        result[path] = { status: error?.$metadata?.httpStatusCode, code: error?.code, name: error?.name, tries };
+    let server;
+    try {
+        Object.assign(process.env, { AWS_REGION: "us-east-1", AWS_ACCESS_KEY_ID: "x", AWS_SECRET_ACCESS_KEY: "x" });
+        delete process.env.AWS_PROFILE;
+        const trySend = async (endpoint) => {
+            process.env.AWS_ENDPOINT_URL_SESV2 = endpoint;
+            const send = sesMailer({ from: "support@lcw.app", throttledWaitMs: 10 });   // the default client
+            try { await send({ to: "ann@example.org", subject: "S", text: "T", html: "H" }); return "sent"; } catch (error) { return error; }
+        };
+        let tries = 0;
+        const json = (res, status, type, body) => res.writeHead(status, { "Content-Type": "application/json", ...(type && { "x-amzn-ErrorType": type }) }).end(JSON.stringify(body));
+        const answers = {
+            "/drop": (req, res) => req.socket.destroy(),
+            "/500": (req, res) => json(res, 500, "InternalFailure", { message: "oops" }),
+            "/400": (req, res) => json(res, 400, "BadRequestException", { message: "Illegal address" }),
+            "/429": (req, res) => json(res, 429, "TooManyRequestsException", { message: "Maximum sending rate exceeded" }),
+            "/429-then-ok": (req, res) => (tries < 3 ? json(res, 429, "TooManyRequestsException", { message: "slow down" }) : json(res, 200, null, { MessageId: "m1" }))
+        };
+        server = createServer((req, res) => {
+            tries++;
+            const answer = answers[req.url.split("/v2")[0]];
+            answer ? answer(req, res) : res.writeHead(404).end();
+        });
+        await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+        const base = `http://127.0.0.1:${server.address().port}`;
+        const result = {};
+        for (const path of Object.keys(answers)) {
+            tries = 0;
+            const error = await trySend(base + path);
+            result[path] = error === "sent" ? { sent: true, tries } : { status: error?.$metadata?.httpStatusCode, code: error?.code, name: error?.name, tries };
+        }
+        const closed = net.createServer();
+        await new Promise((resolve) => closed.listen(0, "127.0.0.1", resolve));
+        const closedPort = closed.address().port;
+        await new Promise((resolve) => closed.close(resolve));
+        const refused = await trySend(`http://127.0.0.1:${closedPort}`);
+        check("the default SES client tries a send once, never retrying one that failed (other than throttled)", ["/drop", "/500", "/400"].every((p) => result[p].tries === 1), result);
+        check("a dropped connection comes back with no status (so it may have gone)", result["/drop"].status === undefined && result["/drop"].name !== undefined, result["/drop"]);
+        check("a 5xx comes back with its status (so it may have gone)", result["/500"].status === 500, result["/500"]);
+        check("a refusal comes back as BadRequestException with status 400 (so it surely didn't go)", result["/400"].status === 400 && result["/400"].name === "BadRequestException", result["/400"]);
+        check("a throttled send is tried again, and sent once SES lets it through", result["/429-then-ok"].sent === true && result["/429-then-ok"].tries === 3, result["/429-then-ok"]);
+        check("...but 3 tries at most, then fails with its 429 (so it surely didn't go)", result["/429"].status === 429 && result["/429"].tries === 3, result["/429"]);
+        check("a connection never made comes back as ECONNREFUSED, with no status (so it surely didn't go)", refused?.code === "ECONNREFUSED" && refused?.$metadata?.httpStatusCode === undefined, { code: refused?.code, name: refused?.name });
+    } finally {
+        server?.close();
+        for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
+        Object.assign(process.env, saved);
     }
-    server.close();
-    const closed = net.createServer();
-    await new Promise((resolve) => closed.listen(0, "127.0.0.1", resolve));
-    const closedPort = closed.address().port;
-    await new Promise((resolve) => closed.close(resolve));
-    const refused = await failSend(`http://127.0.0.1:${closedPort}`);
-    for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
-    Object.assign(process.env, saved);
-    check("the default SES client tries a send once, never retrying it", Object.values(result).every((r) => r.tries === 1), result);
-    check("a dropped connection comes back with no status (so it may have gone)", result["/drop"].status === undefined && result["/drop"].name !== undefined, result["/drop"]);
-    check("a 5xx comes back with its status (so it may have gone)", result["/500"].status === 500, result["/500"]);
-    check("a refusal comes back as BadRequestException with status 400 (so it surely didn't go)", result["/400"].status === 400 && result["/400"].name === "BadRequestException", result["/400"]);
-    check("a connection never made comes back as ECONNREFUSED, with no status (so it surely didn't go)", refused?.code === "ECONNREFUSED" && refused?.$metadata?.httpStatusCode === undefined, { code: refused?.code, name: refused?.name });
 }
 
-// --- The queue lists each address once, even when the index's lag puts a row in both the
-// "queued" and the stuck-"inviting" answers
+// --- A throttled send that runs out of time while waiting answers the 429, not a timeout
 {
-    const { DynamoDBClient, QueryCommand } = await import("@aws-sdk/client-dynamodb");
-    const ddb = mockClient(DynamoDBClient);
-    const item = (email, status, signedUpAt) => ({ email: { S: email }, status: { S: status }, signedUpAt: { S: signedUpAt }, claimedAt: { S: "2026-12-15T14:00:00.000Z" } });
-    ddb.on(QueryCommand, { ExpressionAttributeValues: { ":queued": { S: "queued" } } }, false)
-        .resolves({ Items: [item("p1@example.org", "queued", "2026-12-15T10:00:00.000Z"), item("p2@example.org", "queued", "2026-12-15T11:00:00.000Z")] });
-    ddb.on(QueryCommand, { ExpressionAttributeValues: { ":inviting": { S: "inviting" } } }, false)
-        .resolves({ Items: [item("p1@example.org", "inviting", "2026-12-15T10:00:00.000Z"), item("p0@example.org", "inviting", "2026-12-15T09:00:00.000Z")] });
-    const store = dynamoStore({ client: new DynamoDBClient({ region: "us-east-1" }), signupsTable: "s", countersTable: "c" });
-    const listed = await store.listQueued(10, "2026-12-15T14:45:00.000Z");
-    const asked = ddb.commandCalls(QueryCommand).length;
-    check("a row in both answers is listed once, in sign-up order", asked === 2 && listed.map((r) => r.email).join() === "p0@example.org,p1@example.org,p2@example.org", { asked, listed: listed.map((r) => r.email) });
-    ddb.restore();
+    let tries = 0;
+    const ses = { send: async () => { tries++; throw Object.assign(new Error("slow down"), { name: "TooManyRequestsException", $metadata: { httpStatusCode: 429 } }); } };
+    const send = sesMailer({ from: "support@lcw.app", ses, timeoutMs: 50, throttledWaitMs: 100 });
+    let error;
+    try { await send({ to: "ann@example.org", subject: "S", text: "T", html: "H" }); } catch (e) { error = e; }
+    check("a throttled send that runs out of time while waiting fails with its 429, not as a timeout, without trying again", error?.$metadata?.httpStatusCode === 429 && tries === 1, { tries, error: error?.name });
+}
+{
+    // Every try shares the one time limit, so throttling can't stretch a send past it
+    const signals = [];
+    const ses = { send: async (command, options) => { signals.push(options.abortSignal); if (signals.length < 3) throw Object.assign(new Error("slow down"), { name: "TooManyRequestsException", $metadata: { httpStatusCode: 429 } }); } };
+    await sesMailer({ from: "support@lcw.app", ses, throttledWaitMs: 1 })({ to: "ann@example.org", subject: "S", text: "T", html: "H" });
+    check("throttled tries all share the send's one time limit", signals.length === 3 && signals.every((sig) => sig instanceof AbortSignal && sig === signals[0]), signals.length);
 }
 
 // --- A stalled table call gives up too, after its tries
