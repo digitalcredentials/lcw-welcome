@@ -175,17 +175,37 @@ const { check, done } = checker();
 {
     let tries = 0;
     const ses = { send: async () => { tries++; throw Object.assign(new Error("slow down"), { name: "TooManyRequestsException", $metadata: { httpStatusCode: 429 } }); } };
-    const send = sesMailer({ from: "support@lcw.app", ses, timeoutMs: 50, throttledWaitMs: 100 });
+    const send = sesMailer({ from: "support@lcw.app", ses, timeoutMs: 50, throttledWaitMs: 400 });
     let error;
+    const started = Date.now();
     try { await send({ to: "ann@example.org", subject: "S", text: "T", html: "H" }); } catch (e) { error = e; }
+    const took = Date.now() - started;
     check("a throttled send that runs out of time while waiting fails with its 429, not as a timeout, without trying again", error?.$metadata?.httpStatusCode === 429 && tries === 1, { tries, error: error?.name });
+    check("...as soon as the time limit is up, not once the wait is over", took < 300, { took });
 }
+// --- Every throttled try shares the send's one time limit
 {
-    // Every try shares the one time limit, so throttling can't stretch a send past it
     const signals = [];
     const ses = { send: async (command, options) => { signals.push(options.abortSignal); if (signals.length < 3) throw Object.assign(new Error("slow down"), { name: "TooManyRequestsException", $metadata: { httpStatusCode: 429 } }); } };
     await sesMailer({ from: "support@lcw.app", ses, throttledWaitMs: 1 })({ to: "ann@example.org", subject: "S", text: "T", html: "H" });
     check("throttled tries all share the send's one time limit", signals.length === 3 && signals.every((sig) => sig instanceof AbortSignal && sig === signals[0]), signals.length);
+}
+
+// --- The queue lists each address once, even when the index's lag puts a row in both the
+// "queued" and the stuck-"inviting" answers
+{
+    const { DynamoDBClient, QueryCommand } = await import("@aws-sdk/client-dynamodb");
+    const ddb = mockClient(DynamoDBClient);
+    const item = (email, status, signedUpAt) => ({ email: { S: email }, status: { S: status }, signedUpAt: { S: signedUpAt }, claimedAt: { S: "2026-12-15T14:00:00.000Z" } });
+    ddb.on(QueryCommand, { ExpressionAttributeValues: { ":queued": { S: "queued" } } }, false)
+        .resolves({ Items: [item("p1@example.org", "queued", "2026-12-15T10:00:00.000Z"), item("p2@example.org", "queued", "2026-12-15T11:00:00.000Z")] });
+    ddb.on(QueryCommand, { ExpressionAttributeValues: { ":inviting": { S: "inviting" } } }, false)
+        .resolves({ Items: [item("p1@example.org", "inviting", "2026-12-15T10:00:00.000Z"), item("p0@example.org", "inviting", "2026-12-15T09:00:00.000Z")] });
+    const store = dynamoStore({ client: new DynamoDBClient({ region: "us-east-1" }), signupsTable: "s", countersTable: "c" });
+    const listed = await store.listQueued(10, "2026-12-15T14:45:00.000Z");
+    const asked = ddb.commandCalls(QueryCommand).length;
+    check("a row in both answers is listed once, in sign-up order", asked === 2 && listed.map((r) => r.email).join() === "p0@example.org,p1@example.org,p2@example.org", { asked, listed: listed.map((r) => r.email) });
+    ddb.restore();
 }
 
 // --- A stalled table call gives up too, after its tries
