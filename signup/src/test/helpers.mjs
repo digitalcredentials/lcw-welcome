@@ -89,7 +89,13 @@ export function fakeMinter() {
 // message) with an error named `errorName` (MessageRejected)
 export function fakeMailer() {
     const mailer = async (message) => {
-        if (typeof mailer.fail === "function" ? mailer.fail(message) : mailer.fail) throw Object.assign(new Error(`Email address is not verified: ${message.to}`), { name: mailer.errorName ?? "MessageRejected" });
+        if (typeof mailer.fail === "function" ? mailer.fail(message) : mailer.fail) {
+            // Like the SDK's errors: SES's answer's status in $metadata (400 unless set; none for a
+            // timeout, or with status null for a connection that failed), and a network error's code
+            const name = mailer.errorName ?? "MessageRejected";
+            const status = mailer.status !== undefined ? mailer.status : ["TimeoutError", "AbortError"].includes(name) ? null : 400;
+            throw Object.assign(new Error(`Email address is not verified: ${message.to}`), { name, $metadata: status == null ? {} : { httpStatusCode: status }, ...(mailer.code && { code: mailer.code }) });
+        }
         mailer.sent.push(message);
     };
     mailer.sent = [];

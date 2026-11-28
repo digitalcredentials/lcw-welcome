@@ -58,8 +58,15 @@ const NEEDS_TO_MINT_MS = 17_000, NEEDS_TO_SEND_MS = 8_000;
 const aboutTheAddress = (error) => error?.name === "BadRequestException";
 // Whether a code's expiry date has passed
 const expired = (expiresAt, now) => Boolean(expiresAt) && Date.parse(expiresAt) <= now.getTime();
-// A send that gave up waiting: SES may have sent it
-const mayHaveGone = (error) => error?.name === "TimeoutError" || error?.name === "AbortError";
+// Whether SES may have sent an email whose send failed. It surely didn't only if
+// SES answered with a 4xx (refused, throttled, sending paused) or the connection
+// was never made. Anything else (a timeout, a dropped connection, a 5xx) may have
+// gone, so it stays counted and the limits are never passed.
+const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
+const mayHaveGone = (error) => {
+    const status = error?.$metadata?.httpStatusCode;
+    return !(status >= 400 && status < 500) && !NEVER_CONNECTED.has(error?.code);
+};
 
 // An error as one line for the logs, with any email address taken out (SES's
 // errors can name the recipient). With stack, the stack trace too.
