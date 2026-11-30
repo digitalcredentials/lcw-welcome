@@ -359,8 +359,29 @@ test.describe('feedback page', () => {
       await expect(page).toHaveTitle(/^Share feedback · /);
       await expect(page.locator('#feedback-page')).toBeVisible();
       for (const hidden of ['.hero', '#faq', '.site-nav', '#menu-btn']) await expect(page.locator(hidden)).toBeHidden();
-      expect(await page.locator('#fb-up-hint').innerText()).toContain('which opens with the same reference');   // the text shown, not hidden text
+      await expect(page.locator('#fbp-h + p')).toHaveText("Tell us what worked, what didn't, and what confused you.");
       await expect(page.locator('#fb-main')).toHaveAttribute('aria-describedby', 'fb-auto');
+      await expect(page.locator('#fb-auto')).toBeVisible();
+      await expect(page.locator('#fbp-ref')).toHaveCount(0);   // the reference shows only in the screenshots line now
+
+      // One main button under the lead, then the screenshots block, then the fine print, then the wallet line
+      const order = await page.evaluate(() => ['#fb-main', '#fbp-shots', '#fbp-fine', '#fbp-wallet']
+        .map(s => document.querySelector(s).getBoundingClientRect().top));
+      expect([...order].sort((a, b) => a - b)).toEqual(order);
+      expect(new Set(order).size).toBe(order.length);
+      await expect(page.locator('.fbp-card > .fbp-actions .btn')).toHaveCount(1);
+      const shotsButton = page.locator('#fbp-shots').getByRole('link', { name: 'Add screenshots (opens Google Forms in a new tab)', exact: true });
+      await expect(shotsButton).toHaveId('fb-up');
+      await expect(shotsButton).toHaveClass(/\bbtn btn-secondary\b/);
+      await expect(shotsButton).toHaveAccessibleDescription(/^Optional\. Needs a Google sign-in\. It's matched to your feedback by reference FB-[2-9A-HJKMNP-Z]{6}\.$/);
+      await expect(page.locator('#fbp-shots h2')).toHaveText('Got a screenshot? It helps us most.');
+      if (width < 520) {   // on a phone, both buttons are as wide as the card
+        const widths = await page.evaluate(() => ['#fb-main', '#fb-up'].map(s => {
+          const b = document.querySelector(s), box = b.parentElement.getBoundingClientRect();
+          return Math.round(b.getBoundingClientRect().width - box.width);
+        }));
+        expect(widths).toEqual([0, 0]);
+      }
       await expect(page.getByRole('heading', { level: 1, name: 'Share feedback' })).toBeVisible();
       await expect(page.locator('#fbp-h')).toBeFocused();
       await expect(page.locator('#fbp-wallet')).toBeVisible();
@@ -371,9 +392,12 @@ test.describe('feedback page', () => {
       expect(main.origin + main.pathname).toBe(MAIN_FORM);
       expect(main.searchParams.get('usp')).toBe('pp_url');
       expect(main.searchParams.get(E.reference)).toBe(ref);
-      expect(main.searchParams.get(E.source)).toBe('Feedback page: wallet');
-      expect(main.searchParams.get(E.device)).toMatch(/^(Chrome|Safari|Firefox|Edge|Opera|another browser) on .+ \| Mozilla\/5\.0 .+ \| \d+x\d+$/);
-      expect(main.searchParams.get(E.device).startsWith(await page.textContent('#fb-device') + ' | ')).toBe(true);
+      expect(await page.locator('#fb-up-hint').innerText()).toBe(`Optional. Needs a Google sign-in. It's matched to your feedback by reference ${ref}.`);
+      expect(main.searchParams.get(E.source)).toBe('The wallet');
+      // Browser, major version and device type only: no browser string, no window size
+      const device = main.searchParams.get(E.device);
+      expect(device).toMatch(/^(Chrome|Safari|Firefox|Edge) \d+ on (a Mac|Windows|Linux|iPhone or iPad|Android)$/);
+      expect(device.replace(/ \d+ on /, ' on ')).toBe(await page.textContent('#fb-device'));
       expect(up.origin + up.pathname).toBe(UPLOAD_FORM);
       expect(up.searchParams.get('usp')).toBe('pp_url');
       expect(up.searchParams.get(UPLOAD_REF)).toBe(ref);
@@ -451,14 +475,45 @@ test.describe('feedback page', () => {
     });
   }
 
-  test('the window size sent is the one in use when the form is opened', async ({ page, context }) => {
-    await guard(context);
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/feedback?from=wallet');
-    expect((await links(page)).main.searchParams.get(E.device)).toMatch(/ \| 390x844$/);
-    await page.setViewportSize({ width: 844, height: 390 });   // the phone turned sideways
-    await expect.poll(async () => (await links(page)).main.searchParams.get(E.device)).toMatch(/ \| 844x390$/);
-  });
+  // What a browser says it is, and what the page records. Chrome, Firefox and Edge on an iPhone say CriOS, FxiOS
+  // and EdgiOS; an iPad says it's a Mac, and only its touch screen tells them apart.
+  const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15';
+  const DEVICES = [
+    ['Chrome on an iPhone', IOS + ' CriOS/153.0.7120.10 Mobile/15E148 Safari/604.1', 0, 'Chrome 153 on iPhone or iPad'],
+    ['Firefox on an iPhone', IOS + ' FxiOS/150.1 Mobile/15E148 Safari/605.1.15', 0, 'Firefox 150 on iPhone or iPad'],
+    ['Edge on an iPhone', IOS + ' EdgiOS/151.0.3200.20 Version/26.0 Mobile/15E148 Safari/604.1', 0, 'Edge 151 on iPhone or iPad'],
+    ['Safari on an iPhone', IOS + ' Version/26.1 Mobile/15E148 Safari/604.1', 5, 'Safari 26 on iPhone or iPad'],
+    ['Safari on an iPad, which says it is a Mac', MAC, 5, 'Safari 26 on iPhone or iPad'],
+    ['Safari on a Mac', MAC, 0, 'Safari 26 on a Mac'],
+    ['Chrome on Android', 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Mobile Safari/537.36', 5, 'Chrome 153 on Android'],
+    ['Edge on Windows', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36 Edg/153.0.0.0', 0, 'Edge 153 on Windows'],
+  ];
+  for (const [name, userAgent, touch, full] of DEVICES) {
+    test(`records the browser and device: ${name}`, async ({ browser }) => {
+      const context = await browser.newContext({ userAgent });
+      await guard(context);
+      await context.addInitScript(n => Object.defineProperty(Navigator.prototype, 'maxTouchPoints', { get: () => n }), touch);
+      const page = await context.newPage();
+      await page.goto('/feedback?from=wallet');
+      expect((await links(page)).main.searchParams.get(E.device)).toBe(full);
+      await expect(page.locator('#fb-device')).toHaveText(full.replace(/ \d+ on /, ' on '));   // the page leaves out the version
+      await context.close();
+    });
+  }
+
+  for (const [from, label] of [
+    ['wallet', 'The wallet'], ['try-it', 'Welcome page, Try it'], ['get-involved', 'Welcome page, Get involved'],
+    ['link', 'A shared link'], ['', 'Feedback page'], ['newsletter', 'Link: newsletter'],
+    ['toString', 'Link: toString'],   // a name every object has is still just a value
+    ['x'.repeat(60), 'Link: ' + 'x'.repeat(40)],   // a long one is cut short
+  ]) {
+    test(`?from=${from.slice(0, 12)} is sent as "${label.slice(0, 30)}"`, async ({ page, context }) => {
+      await guard(context);
+      await page.goto('/feedback' + (from ? '?from=' + from : ''));
+      expect((await links(page)).main.searchParams.get(E.source)).toBe(label);
+    });
+  }
 
   test('without JavaScript, /feedback still shows the page and links to both forms', async ({ browser }) => {
     const context = await browser.newContext({ javaScriptEnabled: false });
@@ -470,32 +525,39 @@ test.describe('feedback page', () => {
     expect(await page.getAttribute('#fb-main', 'href')).toBe(MAIN_FORM);
     expect(await page.getAttribute('#fb-up', 'href')).toBe(UPLOAD_FORM);
     await expect(page).toHaveTitle(/^Share feedback · /);
-    await expect(page.locator('#fbp-ref')).toBeHidden();   // no reference, so it isn't shown
+    await expect(page.locator('#fb-up-same')).toBeHidden();   // no reference, so it isn't shown
     await expect(page.locator('#fb-auto')).toBeHidden();   // nothing is filled in, so it doesn't say so
     await expect(page.locator('#fb-main')).not.toHaveAttribute('aria-describedby', /./);   // nor to screen readers
-    expect(await page.locator('#fb-up-hint').innerText()).not.toContain('same reference');   // the text shown, not hidden text
+    expect(await page.locator('#fb-up-hint').innerText()).toBe('Optional. Needs a Google sign-in.');   // the text shown, not hidden text
     await page.click('.site-header .brand');
     await expect(page.locator('.hero')).toBeVisible();
     await context.close();
   });
 
-  test('says what is filled in only when all of it is', async ({ page, context }) => {
-    await guard(context);
-    await page.goto('/feedback?from=wallet');
-    await expect(page.locator('#fb-auto')).toBeVisible();
-    await page.route('**/feedback/**', async route => {
-      const res = await route.fetch(), body = await res.text();
-      await route.fulfill({ response: res, body: body.replace('device:"entry.1052076762"', 'device:""') });
+  for (const missing of ['reference', 'device', 'source']) {
+    test(`says what is filled in only when all of it is (no ${missing} entry)`, async ({ page, context }) => {
+      await guard(context);
+      await page.goto('/feedback?from=wallet');
+      await expect(page.locator('#fb-auto')).toBeVisible();
+      await page.route('**/feedback/**', async route => {
+        const res = await route.fetch(), body = await res.text(), id = `${missing}:"${E[missing]}"`;
+        if (!body.includes(id)) throw new Error(id + ' not found');
+        await route.fulfill({ response: res, body: body.replace(id, `${missing}:""`) });
+      });
+      await page.reload();
+      await expect(page.locator('#fb-auto')).toBeHidden();
+      await expect(page.locator('#fbp-fine')).toBeVisible();   // the rest of the fine print stays
+      await expect(page.locator('#fb-main')).not.toHaveAttribute('aria-describedby', /./);
+      const { main } = await links(page);
+      expect(main.searchParams.has(E[missing])).toBe(false);
+      // The reference shows only when both forms get it
+      expect(await page.locator('#fb-up-hint').innerText()).toBe(missing === 'reference'
+        ? 'Optional. Needs a Google sign-in.'
+        : `Optional. Needs a Google sign-in. It's matched to your feedback by reference ${(await links(page)).ref}.`);
     });
-    await page.reload();
-    await expect(page.locator('#fb-auto')).toBeHidden();
-    await expect(page.locator('#fbp-ref')).toBeVisible();   // the reference still goes to both forms
-    expect(await page.locator('#fb-up-hint').innerText()).toContain('same reference');
-    await expect(page.locator('#fb-main')).not.toHaveAttribute('aria-describedby', /./);
-    expect((await links(page)).main.searchParams.has(E.device)).toBe(false);
-  });
+  }
 
-  test('without an upload reference id, the page does not promise the same reference', async ({ page, context }) => {
+  test('without an upload reference id, the page does not show the reference', async ({ page, context }) => {
     await guard(context);
     await page.route(/\/feedback\/\?/, async route => {
       const res = await route.fetch(), body = await res.text();
@@ -503,8 +565,10 @@ test.describe('feedback page', () => {
       await route.fulfill({ response: res, body: body.replace('reference: "entry.370601510"', 'reference: ""') });
     });
     await page.goto('/feedback/?from=wallet');
-    expect(await page.locator('#fb-up-hint').innerText()).not.toContain('same reference');
-    await expect(page.locator('#fbp-ref')).toBeVisible();   // the feedback form still gets it
+    expect(await page.locator('#fb-up-hint').innerText()).toBe('Optional. Needs a Google sign-in.');
+    await expect(page.locator('#fb-up-same')).toBeHidden();
+    expect((await links(page)).main.searchParams.get(E.reference)).toMatch(REF);   // the feedback form still gets it
+    await expect(page.locator('#fb-auto')).toBeVisible();
     expect([...(await links(page)).up.searchParams.keys()]).toEqual(['usp']);
   });
 
@@ -531,6 +595,7 @@ test.describe('feedback page', () => {
     expect(outside).toEqual([]);
   });
 
+  const LABEL = { 'try-it': 'Welcome page, Try it', 'get-involved': 'Welcome page, Get involved' };
   for (const from of ['try-it', 'get-involved']) {
     test(`the welcome page's Share feedback link (${from}) opens the page and records where`, async ({ page, context }) => {
       await guard(context);
@@ -538,7 +603,7 @@ test.describe('feedback page', () => {
       await page.click(`a[href="feedback/?from=${from}"]`);
       await expect(page).toHaveURL(withRef(`/feedback/?from=${from}`));
       await expect(page.locator('#feedback-page')).toBeVisible();
-      expect((await links(page)).main.searchParams.get(E.source)).toBe(`Feedback page: ${from}`);
+      expect((await links(page)).main.searchParams.get(E.source)).toBe(LABEL[from]);
       await expect(page.locator('#fbp-wallet')).toBeHidden();
     });
   }
@@ -570,10 +635,10 @@ test.describe('feedback page', () => {
     const errors = trackErrors(page);
     await page.goto('/?from=email#feedback');
     await expect(page).toHaveURL(withRef('/feedback/?from=email'));
-    expect((await links(page)).main.searchParams.get(E.source)).toBe('Feedback page: email');
+    expect((await links(page)).main.searchParams.get(E.source)).toBe('Link: email');
     await page.goto('/#feedback');
     await expect(page).toHaveURL(withRef('/feedback/?from=link'));
-    expect((await links(page)).main.searchParams.get(E.source)).toBe('Feedback page: link');
+    expect((await links(page)).main.searchParams.get(E.source)).toBe('A shared link');
     expect(errors).toEqual([]);
   });
 
@@ -698,7 +763,7 @@ test.describe('served in a folder, as on GitHub Pages', () => {
     expect(await iconLoads(page)).toBe(true);
     expect(await figtreeLoaded(page)).toBeGreaterThan(0);
     const { main, up, ref } = await links(page);
-    expect(main.searchParams.get(E.source)).toBe('Feedback page: wallet');
+    expect(main.searchParams.get(E.source)).toBe('The wallet');
     expect(main.searchParams.get(E.reference)).toBe(ref);
     expect(up.searchParams.get(UPLOAD_REF)).toBe(ref);
     expect(outside).toEqual([]);

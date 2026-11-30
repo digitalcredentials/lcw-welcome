@@ -54,7 +54,20 @@ The GitHub Pages preview is published by `.github/workflows/pages.yml`, which ru
 
 At Legal's request, feedback is sent on Google Forms itself, in a new tab, so it's clear Google collects it. The feedback page only makes the links: one to the feedback form (`FEEDBACK_FORM` in `src/index.html`), one to a separate screenshot form (`UPLOAD_FORM`), because a form with an upload question makes everyone sign in to Google.
 
-Each visit to the page makes a reference like `FB-7KQ2MX`, filled in on both forms so screenshots can be matched to their feedback. It is kept in the page's address (`?ref=`), so a reload or Back shows the same one. One visit has one reference, so two reports sent from the same visit share it. The feedback form also opens with the browser and device details and where the tester came from (`Feedback page`, plus `?from=`, e.g. `Feedback page: wallet`). These use each form's pre-filled link, so the tester sees them and can change them. If a question on a form is renamed, its entry id stays the same; if one is deleted and added again, update its id here.
+Each visit to the page makes a reference like `FB-7KQ2MX`, filled in on both forms so screenshots can be matched to their feedback. It is kept in the page's address (`?ref=`), so a reload or Back shows the same one. One visit has one reference, so two reports sent from the same visit share it. The feedback form also opens with the browser and device, as the browser's name and major version plus the type of device (e.g. `Chrome 153 on a Mac`, `Safari 26 on iPhone or iPad`), with no window size or full browser string, so Google's summary chart groups the answers. It also says where the tester came from ("Sent from", `SENT_FROM` in `src/index.html`):
+
+| `?from=` | Sent from |
+|---|---|
+| `wallet` | The wallet |
+| `try-it` | Welcome page, Try it |
+| `get-involved` | Welcome page, Get involved |
+| `link` (a link ending in `#feedback`) | A shared link |
+| none | Feedback page |
+| anything else | Link: <value> |
+
+These use each form's pre-filled link, so the tester sees them and can change them, but Google receives them as soon as the form opens. Older rows in the Sheet (before the v102 port) say `Feedback page` or `Feedback page: <value>`, and their device has the full browser string and window size.
+
+If a question on a form is renamed, its entry id stays the same; if one is deleted and added again, update its id here.
 
 ## Before launch
 

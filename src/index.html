@@ -437,10 +437,15 @@ ol.steps span{color:var(--ink-2)}
 .fbp-card [hidden]{display:none}
 .fbp-h{font-size:var(--step-2);margin:0}
 .fbp-h:focus{outline:none}
-.fbp-ref b{color:var(--indigo-deep);font-weight:650;white-space:nowrap}  /* keep FB-XXXXXX in one piece, so it reads and copies as one code */
+#fb-ref{color:var(--indigo-deep);font-weight:650;white-space:nowrap}  /* keep FB-XXXXXX in one piece, so it reads and copies as one code */
 .fbp-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:4px}
 .fbp-actions .btn{gap:8px}
 .fbp-card .fine b{color:var(--ink);font-weight:600}
+.fbp-shots,.fbp-fine{border-top:1px solid var(--rule);padding-top:16px;margin-top:4px}
+.fbp-shots{display:flex;flex-direction:column;gap:10px}
+.fbp-sub{font-size:var(--step-0);font-weight:650;margin:0}
+.fbp-shots .fbp-actions{margin-top:0}
+.fbp-shots .fine{margin:0}
 .ext{flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 @media (max-width:520px){[data-feedback-page] .fbp{padding-block:16px 40px}.fbp-card{padding:20px 16px}.fbp-actions .btn{flex:1 1 100%}}
 
@@ -524,15 +529,18 @@ ol.steps span{color:var(--ink-2)}
   <section class="fbp" id="feedback-page" aria-labelledby="fbp-h">
     <div class="wrap"><div class="fbp-card">
       <h1 class="fbp-h" id="fbp-h" tabindex="-1">Share feedback</h1>
-      <p>Tell us what worked, what didn't, and what confused you. Please don't include passwords or other private details.</p>
-      <p><span data-ph="feedback-google">We collect feedback with Google Forms, which opens in a new tab. Google's terms of service and privacy policy apply there.</span></p>
-      <p class="fbp-ref" id="fbp-ref" hidden>Your reference: <b id="fb-ref">FB-······</b></p>
+      <p>Tell us what worked, what didn't, and what confused you.</p>
       <div class="fbp-actions">
         <a class="btn btn-primary" id="fb-main" href="https://docs.google.com/forms/d/e/1FAIpQLSdDSkF4Kzr6SUWyGs7TEgDoIV_HkhxyrIzkMfmYfQjC1qyKsw/viewform" target="_blank" rel="noopener">Open the feedback form<span class="sr-only"> (opens Google Forms in a new tab)</span><svg class="ext" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
-        <a class="btn btn-secondary" id="fb-up" href="https://docs.google.com/forms/d/e/1FAIpQLSe0O-Rez1ZRr4o8SYriZJFqwP7FmRitGjURSz8tb5L4VQhZFw/viewform" target="_blank" rel="noopener" aria-describedby="fb-up-hint">Add screenshots<span class="sr-only"> (opens Google Forms in a new tab)</span><svg class="ext" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
       </div>
-      <p class="fine" id="fb-auto" hidden>The feedback form opens with your reference, where you came from, and your browser and device details (<b id="fb-device">your browser</b>) already filled in. You can see and change them on the form before you send it.</p>
-      <p class="fine" id="fb-up-hint">Screenshots are optional. Add them on a separate Google form<span id="fb-up-same" hidden>, which opens with the same reference</span>. You'll need to sign in with a Google account, and Google shares that account's name and email with us. <span data-ph="feedback-screenshots">Screenshots can show your name, email or credentials. Only the Digital Credentials Commons team can see them, and we delete them when the alpha ends.</span></p>
+      <div class="fbp-shots" id="fbp-shots">
+        <h2 class="fbp-sub" id="fbp-shots-h">Got a screenshot? It helps us most.</h2>
+        <div class="fbp-actions">
+          <a class="btn btn-secondary" id="fb-up" href="https://docs.google.com/forms/d/e/1FAIpQLSe0O-Rez1ZRr4o8SYriZJFqwP7FmRitGjURSz8tb5L4VQhZFw/viewform" target="_blank" rel="noopener" aria-describedby="fb-up-hint">Add screenshots<span class="sr-only"> (opens Google Forms in a new tab)</span><svg class="ext" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+        </div>
+        <p class="fine" id="fb-up-hint">Optional. Needs a Google sign-in.<span id="fb-up-same" hidden> It's matched to your feedback by reference <b id="fb-ref">FB-······</b>.</span></p>
+      </div>
+      <p class="fine fbp-fine" id="fbp-fine"><span data-ph="feedback-google">Both forms are Google Forms and open in a new tab. Google's terms and privacy policy apply there.</span> <span id="fb-auto" hidden><span data-ph="feedback-prefill">The feedback form opens with your reference, where you came from, and your browser (<b id="fb-device">your browser</b>) filled in, so Google receives them.</span></span> <span data-ph="feedback-screenshots">Google shares the name and email of the account you add screenshots with. Screenshots can show personal details; only the Digital Credentials Commons team sees them, and we delete them when the alpha ends.</span></p>
       <p class="fine" id="fbp-wallet" hidden>When you're done, you can close this tab and go back to the wallet.</p>
     </div></div>
   </section>
@@ -1121,11 +1129,11 @@ var LCW_START_HASH = location.hash;
 /* Feedback page, at /feedback (the build puts a copy of this page there, marked with data-feedback-page, so both
    addresses stay one file). Feedback goes to Google Forms in a new tab, so it's clear Google collects it; this page
    only makes the two links. Each visit gets a fresh reference (FB-XXXXXX), filled in on both forms so the team can
-   match screenshots to their feedback. The main form also opens with the browser and device details and where the
-   tester came from ("Feedback page", plus ?from=, e.g. "Feedback page: wallet"); the tester can change any of them.
+   match screenshots to their feedback. The main form also opens with the browser and device (e.g. "Chrome 153 on
+   a Mac") and where the tester came from ("Sent from", in plain words: see SENT_FROM); the tester can change them.
    The reference is kept in the address (?ref=), so a reload, or Back to this tab, shows the same one; a new visit
    gets a new one. On the welcome page, a link ending in #feedback goes to the page (lcwToFeedback, in <head>).
-   Entry ids come from each form's "Get pre-filled link". */
+   Entry ids come from each form's "Get pre-filled link"; leave one empty ("") to stop filling it in. */
 var FEEDBACK_FORM = {
   url: "https://docs.google.com/forms/d/e/1FAIpQLSdDSkF4Kzr6SUWyGs7TEgDoIV_HkhxyrIzkMfmYfQjC1qyKsw/viewform",
   entries: { reference:"entry.991851856", device:"entry.1052076762", source:"entry.566921339" }
@@ -1135,6 +1143,26 @@ var UPLOAD_FORM = {
   url: "https://docs.google.com/forms/d/e/1FAIpQLSe0O-Rez1ZRr4o8SYriZJFqwP7FmRitGjURSz8tb5L4VQhZFw/viewform",
   reference: "entry.370601510"
 };
+/* "Sent from" values. Any other ?from= value becomes "Link: <value>"; none at all is "Feedback page". */
+var SENT_FROM = { "wallet":"The wallet", "try-it":"Welcome page, Try it", "get-involved":"Welcome page, Get involved", "link":"A shared link" };
+
+/* Browser name and major version, and device type, in words that group well in Google's summary charts.
+   No raw browser string and no window size. iPhone versions of Chrome, Firefox and Edge call themselves
+   CriOS, FxiOS and EdgiOS; an iPad says it's a Mac, but a Mac has no touch screen. */
+function lcwDevice(u, touch){
+  var B=[[/Edg(?:e|A|iOS)?\/(\d+)/,'Edge'],[/OPR\/(\d+)/,'Opera'],[/SamsungBrowser\/(\d+)/,'Samsung Internet'],
+         [/(?:Firefox|FxiOS)\/(\d+)/,'Firefox'],[/(?:CriOS|Chrome)\/(\d+)/,'Chrome'],[/Version\/(\d+)[^ ]* (?:Mobile\/\S+ )?Safari\//,'Safari']];
+  var name='another browser', ver='';
+  for(var i=0;i<B.length;i++){ var m=B[i][0].exec(u); if(m){ name=B[i][1]; ver=m[1]; break; } }
+  if(name==='another browser' && /Safari\//.test(u) && !/Android/.test(u)) name='Safari';
+  var o=/iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && touch>1) ? 'iPhone or iPad'
+       :/Android/.test(u)?'Android':/CrOS/.test(u)?'a Chromebook':/Mac OS X/.test(u)?'a Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'another device';
+  return { short: name+' on '+o, full: name+(ver?' '+ver:'')+' on '+o };
+}
+function lcwSentFrom(from){
+  if(!from) return 'Feedback page';
+  return Object.prototype.hasOwnProperty.call(SENT_FROM, from) ? SENT_FROM[from] : 'Link: '+String(from).slice(0,40);
+}
 (function(){
   var onPage=document.documentElement.hasAttribute('data-feedback-page');
   if(!onPage){ window.addEventListener('hashchange', lcwToFeedback); return; }   // the welcome page
@@ -1144,12 +1172,6 @@ var UPLOAD_FORM = {
     try { crypto.getRandomValues(a); } catch(e){ for(var i=0;i<6;i++) a[i]=Math.floor(Math.random()*1e9); }
     for(var j=0;j<6;j++) r+=c[a[j]%c.length];
     return r; }
-  function device(){
-    var u=navigator.userAgent;
-    var b=/Edg\//.test(u)?'Edge':/OPR\//.test(u)?'Opera':/Firefox\//.test(u)?'Firefox':/Chrome\//.test(u)?'Chrome':/Safari\//.test(u)?'Safari':'another browser';
-    var o=/iPhone|iPad/.test(u)?'iPhone or iPad':/Android/.test(u)?'Android':/Mac OS X/.test(u)?'a Mac':/Windows/.test(u)?'Windows':/CrOS/.test(u)?'a Chromebook':/Linux/.test(u)?'Linux':'another device';
-    return b+' on '+o;
-  }
   function prefill(url, pairs){ var q=new URLSearchParams(); q.append('usp','pp_url');
     pairs.forEach(function(p){ if(p[0]) q.append(p[0], p[1]); }); return url+'?'+q.toString(); }
   /* One visit, one reference: send more than one report from a visit and they share it. The reference in the address
@@ -1157,19 +1179,17 @@ var UPLOAD_FORM = {
      A bookmarked, autocompleted or shared address is a new visit, so it gets a new one. */
   var nav=''; try { nav=performance.getEntriesByType('navigation')[0].type; } catch(e){}
   if(!nav){ try { nav=['navigate','reload','back_forward'][performance.navigation.type]||''; } catch(e){} }   // older Safari
-  var dev=device(), from=param(), E=FEEDBACK_FORM.entries, q=new URLSearchParams(location.search), ref=q.get('ref');
+  var dev=lcwDevice(navigator.userAgent, navigator.maxTouchPoints||0), from=param(), E=FEEDBACK_FORM.entries, q=new URLSearchParams(location.search), ref=q.get('ref');
   if(!(nav==='reload' || nav==='back_forward') || !/^FB-[2-9A-HJKMNP-Z]{6}$/.test(ref||'')){   // the letters newRef uses
     ref=newRef(); q.set('ref', ref);
     try { history.replaceState(null, '', location.pathname+'?'+q.toString()+location.hash); } catch(e){}
   }
-  document.getElementById('fb-device').textContent=dev;
+  document.getElementById('fb-device').textContent=dev.short;
   document.getElementById('fb-ref').textContent=ref;
-  function setMain(){ main.href=prefill(FEEDBACK_FORM.url, [[E.reference, ref], [E.device, dev+' | '+navigator.userAgent+' | '+innerWidth+'x'+innerHeight], [E.source, 'Feedback page'+(from?': '+from:'')]]); }
-  setMain(); window.addEventListener('resize', setMain);   // so the window size is the one in use when the form is opened
+  main.href=prefill(FEEDBACK_FORM.url, [[E.reference, ref], [E.device, dev.full], [E.source, lcwSentFrom(from)]]);
   up.href=prefill(UPLOAD_FORM.url, [[UPLOAD_FORM.reference, ref]]);
   document.getElementById('fbp-wallet').hidden = from!=='wallet';
-  document.getElementById('fbp-ref').hidden = !(E.reference || UPLOAD_FORM.reference);   // only when a form gets it
-  document.getElementById('fb-up-same').hidden = !(E.reference && UPLOAD_FORM.reference);
+  document.getElementById('fb-up-same').hidden = !(E.reference && UPLOAD_FORM.reference);   // the reference shows only when both forms get it
   var all = !!(E.reference && E.device && E.source);   // say what's filled in only when it's all sent
   document.getElementById('fb-auto').hidden = !all;
   if(all) main.setAttribute('aria-describedby', 'fb-auto');
