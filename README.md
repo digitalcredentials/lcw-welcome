@@ -63,7 +63,7 @@ Each visit to the page makes a reference like `FB-7KQ2MX`, filled in on both for
 | `get-involved` | Welcome page, Get involved |
 | `link` (a link ending in `#feedback`) | A shared link |
 | none | Feedback page |
-| anything else | Link: <value> |
+| anything else | Link: <value>, cut to its first 40 characters |
 
 These use each form's pre-filled link, so the tester sees them and can change them, but Google receives them as soon as the form opens. Older rows in the Sheet (before the v102 port) say `Feedback page` or `Feedback page: <value>`, and their device has the full browser string and window size.
 
