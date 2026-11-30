@@ -168,7 +168,7 @@ createServer(async (req, res) => {
 const built = spawnSync(process.execPath, ["scripts/build.mjs"], { cwd: REPO, encoding: "utf8", env: { ...process.env, SIGNUP_API: "" } });
 if (built.status !== 0) throw new Error(`The page didn't build:\n${built.stderr}`);
 const DIST = join(REPO, "dist");
-const types = { ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".css": "text/css", ".js": "text/javascript" };
+const types = { ".html": "text/html; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png", ".txt": "text/plain; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2" };
 
 async function scan(TableName) {
     const { Items = [] } = await ddb.send(new ScanCommand({ TableName }));
