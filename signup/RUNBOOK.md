@@ -70,7 +70,7 @@ The logs hold no names or emails, so match a failure to a person by its time in 
 
 Warnings that don't alert, worth a look if they're frequent:
 
-- **"that sign-up's code has expired"**: someone invited over 90 days ago signed up again. Nothing was sent; see "My code expired" below.
+- **"that sign-up's code has expired"**: someone invited over 90 days ago signed up again. Nothing was sent; to send them a new code, see "My code expired" below.
 
 Re-sends have their own daily cap (`ResendDailyCap`, 50), which doesn't alert. A log line "A re-send was refused: today's re-sends are used up" means people signing up again didn't get their email that day. Many of these in one day is a sign of misuse, not real demand.
 
@@ -88,7 +88,17 @@ aws dynamodb get-item --table-name lcw-welcome-signups --key '{"email":{"S":"per
 - **`failed`:** their invite failed 3 times. See "Failed sign-ups".
 - **Not found:** they didn't sign up with that address (or a typo). They can sign up again.
 
-**"My code expired."** Codes last 90 days. Signing up again sends nothing once the code has expired, and this service never makes a second code for the same address, so a new one has to come from lcw-back-end and be sent by hand. *Open question: James to say how support makes a replacement code.*
+**"My code expired."** Codes last 90 days, and signing up again sends nothing once a code has expired (#17 will change that). To send them a new code, put them back in the queue, then invite them: "invite the next N" makes a new code for anyone whose saved code has expired. The command only works if they were invited and their code really has expired:
+
+```bash
+NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+aws dynamodb update-item --table-name lcw-welcome-signups --key '{"email":{"S":"person@example.org"}}' \
+  --update-expression "SET #s = :q" --condition-expression "#s = :i AND expiresAt < :now" \
+  --expression-attribute-names '{"#s":"status"}' \
+  --expression-attribute-values '{":q":{"S":"queued"},":i":{"S":"invited"},":now":{"S":"'"$NOW"'"}}'
+```
+
+They signed up long ago, so they're at the front of the queue: run "invite the next N" (above) with a dry run first, to check they're the one it would invite, then with `"count": 1`. They get a new email with a new code. Their old code no longer works anyway, so there's nothing to remove in lcw-back-end.
 
 **"Please delete my details."** See "Removing someone". Their row is gone at once, but the table's point-in-time backups keep a copy for up to 35 days, after which it's gone for good. Say so in the reply.
 
