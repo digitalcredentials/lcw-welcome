@@ -34,6 +34,8 @@ export function codeMinter({ url = process.env.REGISTRATION_CODES_URL, apiKey, f
             method: "POST",
             headers: { "Content-Type": "application/json", "x-api-key": await apiKey() },
             body: JSON.stringify({ issuedTo: email }),
+            // A redirect would carry the key to wherever it points, so it's an error instead
+            redirect: "error",
             signal: AbortSignal.timeout(timeoutMs)
         });
         if (response.status === 401 || response.status === 403) apiKey.forget?.();

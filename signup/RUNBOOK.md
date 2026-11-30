@@ -25,6 +25,7 @@ After the first deploy (see README.md):
     --update-expression "ADD n :minus" --condition-expression "n > :zero" \
     --expression-attribute-values '{":minus":{"N":"-1"},":zero":{"N":"0"}}'
   ```
+- [ ] If that invite didn't send ("AccessDenied" in the log): check SES in the console for a default configuration set or sending authorization policy on `lcw.app`, and whether the account is still in the SES sandbox.
 - [ ] The rest of the launch list in the top-level README.md is done (the old shared code removed from `pws-coupons`, and so on).
 
 ## Day to day
@@ -46,7 +47,7 @@ AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-we
   --payload '{"count": 25}' /dev/stdout
 ```
 
-`--cli-read-timeout 0` and `AWS_MAX_ATTEMPTS=1` matter: without them, the AWS CLI gives up waiting after 60 seconds and starts the run again while the first is still going, inviting more than asked. Wait for the answer; never run it again until it's back.
+`--cli-read-timeout 0` and `AWS_MAX_ATTEMPTS=1` matter: without them, the AWS CLI gives up waiting after 60 seconds and tries again while the first run is still going. Only one run can go at a time, so that try, or anyone else's run or dry run meanwhile, is refused with `TooManyRequestsException` (Rate Exceeded) and invites nobody. Wait for the answer before running it again.
 
 The answer lists who was invited and anyone who failed. `capReached` means it stopped at the daily cap; `stoppedOnFailures` means it stopped after 3 failures in a row (see the alerts below).
 
@@ -89,7 +90,7 @@ aws dynamodb get-item --table-name lcw-welcome-signups --key '{"email":{"S":"per
 
 **"My code expired."** Codes last 90 days. Signing up again sends nothing once the code has expired, and this service never makes a second code for the same address, so a new one has to come from lcw-back-end and be sent by hand. *Open question: James to say how support makes a replacement code.*
 
-**"Please delete my details."** See "Removing someone".
+**"Please delete my details."** See "Removing someone". Their row is gone at once, but the table's point-in-time backups keep a copy for up to 35 days, after which it's gone for good. Say so in the reply.
 
 ## Removing someone
 

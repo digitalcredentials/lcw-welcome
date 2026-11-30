@@ -14,6 +14,8 @@ Parameters:
   RegistrationCodesUrl:
     Type: String
     Description: lcw-back-end's POST /registration-codes (its RegistrationCodesUrl output) for this environment. No default, so a deploy can't send the API key to another environment's address by mistake.
+    AllowedPattern: ^https://\S+$
+    ConstraintDescription: must be an https:// address, so the API key is never sent in the clear
   RegistrationCodeApiKeyParameter:
     Type: String
     Description: The Parameter Store SecureString holding the API key for POST /registration-codes (the same parameter lcw-back-end checks the key against, in the same account).
@@ -119,6 +121,10 @@ Resources:
               Resource:
                 - !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${SesIdentity}
                 - !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${FromEmail}
+                # If the account or the identity has a default configuration set (for bounce and
+                # complaint tracking, say), SES checks the send against it too. It only decides where
+                # SES reports what happened to the email, not who can be emailed.
+                - !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/*
       Events:
         SignupRoute:
           Type: HttpApi
@@ -142,6 +148,9 @@ Resources:
       Handler: invite.handler
       # Up to 100 invites, one after another; it stops early, leaving the rest queued, if time runs short
       Timeout: 900
+      # One run at a time: a second run started while one is going would carry on past the first
+      # run's N. With this, a second invoke is refused (TooManyRequestsException) instead.
+      ReservedConcurrentExecutions: 1
       LoggingConfig:
         LogGroup: !Ref InviteFunctionLogGroup
       Policies:
@@ -166,6 +175,10 @@ Resources:
               Resource:
                 - !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${SesIdentity}
                 - !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/${FromEmail}
+                # If the account or the identity has a default configuration set (for bounce and
+                # complaint tracking, say), SES checks the send against it too. It only decides where
+                # SES reports what happened to the email, not who can be emailed.
+                - !Sub arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:configuration-set/*
 
   InviteFunctionLogGroup:
     Type: AWS::Logs::LogGroup

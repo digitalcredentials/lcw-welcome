@@ -220,6 +220,10 @@ for (const what of ["mintCode", "sendEmail"]) {
         const answer = await t.service.inviteNext({ count });
         check(`count ${JSON.stringify(count)} is refused`, typeof answer.error === "string" && t.sendEmail.sent.length === 0);
     }
+    for (const dryRun of ["true", "false", 1, null]) {
+        const answer = await t.service.inviteNext({ count: 2, dryRun });
+        check(`dryRun ${JSON.stringify(dryRun)} is refused, not run for real`, typeof answer.error === "string" && t.sendEmail.sent.length === 0 && t.store.signups.get("p1@example.org").status === "queued");
+    }
     const dry = await t.service.inviteNext({ count: 2, dryRun: true });
     check("a dry run lists the next 2, oldest first", dry.dryRun === true && dry.wouldInvite.map((p) => p.email).join() === "p1@example.org,p2@example.org");
     check("...with name and sign-up time, and sends nothing", dry.wouldInvite[0].name === "Person 1" && Boolean(dry.wouldInvite[0].signedUpAt) && t.sendEmail.sent.length === 0 && t.store.signups.get("p1@example.org").status === "queued");
