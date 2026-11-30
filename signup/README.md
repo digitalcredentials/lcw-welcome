@@ -85,6 +85,7 @@ Before the first deploy:
 
 - **The API key** for `POST /registration-codes` must be in Parameter Store in this account, at `RegistrationCodeApiKeyParameter`. It's the same parameter lcw-back-end checks the key against. Never put the key in the page, the repo or a chat.
 - **SES** must be able to send as `FromEmail` (`support@lcw.app`, so the `lcw.app` domain verified) and be out of sandbox mode, or it only sends to verified addresses.
+- **Lambda concurrency:** "invite the next N" reserves one concurrent run (so only one can go at a time), and AWS requires 10 to stay unreserved. An account whose limit is still the new-account 10 can't deploy it until the limit is raised.
 
 ```bash
 cd signup

@@ -53,8 +53,10 @@ const UNDECIDED_AFTER_MS = 35_000;
 const NEEDS_TO_MINT_MS = 17_000, NEEDS_TO_SEND_MS = 8_000;
 
 // Whether a send's error is about the person's address, so it counts against
-// them: SES refusing the request as invalid. lcw-back-end's errors never are
-// (it answers 400 only to a broken request), nor are outages, throttling or timeouts.
+// them: SES refusing the request as invalid. lcw-back-end's errors never are: it
+// answers 400 only to a body that isn't JSON or an issuedTo over 320 characters,
+// and addresses here are at most 254. SES's MessageRejected is about the email's
+// content, which is the same for everyone. Nor are outages, throttling or timeouts.
 const aboutTheAddress = (error) => error?.name === "BadRequestException";
 // Whether a code's expiry date has passed
 const expired = (expiresAt, now) => Boolean(expiresAt) && Date.parse(expiresAt) <= now.getTime();
@@ -340,6 +342,8 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         if (!Number.isInteger(count) || count < 1 || count > config.maxBatch) {
             return { error: `count must be a whole number from 1 to ${config.maxBatch}` };
         }
+        // Only true or false: "true" sent as text (from a form, say) must not run for real
+        if (typeof dryRun !== "boolean") return { error: "dryRun must be true or false" };
         const now = clock();
         // Leaves out a brand-new sign-up whose own request is still deciding its first-N place (and may invite it)
         const queued = (await store.listQueued(count, staleBefore(now)))

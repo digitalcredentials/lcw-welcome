@@ -73,6 +73,7 @@ const { check, done } = checker();
     check("with the key in x-api-key, as JSON", init.headers["x-api-key"] === "the-key" && init.headers["Content-Type"] === "application/json");
     check("with the person's email as issuedTo", JSON.parse(init.body).issuedTo === "ann@example.org");
     check("with a time limit", init.signal instanceof AbortSignal);
+    check("and no following redirects, which would carry the key elsewhere", init.redirect === "error");
     check("and answers the code, link and expiry", minted.code === "LCW-ABC" && minted.link.endsWith("LCW-ABC") && minted.expiresAt === "2027-03-01T00:00:00.000Z");
     for (const [status, body, label] of [[401, { error: "Missing or wrong API key." }, "a 401"], [500, {}, "a 500"], [201, { code: "X" }, "a 201 with no link"], [500, { code: "LCW-X", link: "https://w.example/#/register?code=LCW-X" }, "a 500 with a body that looks right"], [200, { code: "LCW-X", link: "https://w.example/#/register?code=LCW-X" }, "a 200 (not 201)"]]) {
         answer.status = status; answer.body = body;
