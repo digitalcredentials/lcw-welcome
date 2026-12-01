@@ -238,7 +238,7 @@ for (const what of ["mintCode", "sendEmail"]) {
 {
     const t = setup({ autoInviteLimit: 0 });
     for (let i = 1; i <= 3; i++) await t.signUp(person(i));
-    let left = 46_000;   // the run reads it once for its lock, then before each invite and each step
+    let left = 61_000;   // the run reads it once for its lock, then before each invite and each step
     const answer = await t.service.inviteNext({ count: 3, timeLeft: () => (left -= 6_000) });
     check("when time runs short, it stops early, says so, and the rest stay queued",
         answer.stoppedEarly === true && answer.invited.length === 1 && t.store.signups.get("p3@example.org").status === "queued");
@@ -347,7 +347,7 @@ for (const what of ["mintCode", "sendEmail"]) {
     await t.signUp(person(1));
     const bad = [
         ["startedBy", 42], ["startedBy", ""], ["startedBy", "   "], ["startedBy", null], ["startedBy", "x".repeat(255)],
-        ["startedBy", "Jane"], ["startedBy", "us-east-1:1234-abcd"], ["startedBy", "a@b"],
+        ["startedBy", "Jane"], ["startedBy", "us-east-1:1234-abcd"], ["startedBy", "two words@dcc.example"], ["startedBy", "a@b@c"],
         ["ifLastRun", 7], ["ifLastRun", ""], ["ifLastRun", {}], ["ifLastRun", "x".repeat(101)],
         ["fromTerminal", false], ["fromTerminal", "true"], ["fromTerminal", 1],
         ["fromTerminal", true, { ifLastRun: null }],
@@ -358,6 +358,8 @@ for (const what of ["mintCode", "sendEmail"]) {
         const label = `${field} ${JSON.stringify(value).slice(0, 20)}${Object.keys(also).length ? " with " + JSON.stringify(also) : ""}`;
         check(`${label} is refused: nothing invited, no run recorded`, typeof answer.error === "string" && (answer.error.startsWith(field) || answer.error.includes("not both")) && t.sendEmail.sent.length === 0 && t.store.run === null, answer);
     }
+    check("startedBy is only a label: any address is taken, even one the sign-up form wouldn't", (await t.raw.inviteNext({ count: 1, fromTerminal: true, startedBy: "jos\u00e9@dcc.example" })).invited !== undefined);
+    await t.signUp(person(2));
     check("a long but valid startedBy (254, and spaces around it) is taken", (await t.service.inviteNext({ count: 1, startedBy: ` ${"x".repeat(242)}@example.org ` })).invited?.length === 1);
 }
 {
@@ -569,6 +571,27 @@ for (const what of ["mintCode", "sendEmail"]) {
     await t.service.inviteNext({ count: 1 });
     check("...and the row can't be read: alerted that it can't be told, not that the lock was freed",
         t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run (runId ") && l.includes("can't be told whether its answer was recorded")) && !t.log.lines.some((l) => l.includes("lock had been freed")), t.log.lines);
+}
+{
+    // Refused while the row still holds the run the caller saw, locked: not final, as a later copy of the
+    // start (Lambda delivering it again) can run once that run is done. So no "refused" record.
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    t.store.run = { key: "invite-run", runId: "seen", startToken: "t", startedAt: "2026-12-15T14:59:00.000Z", count: 1, lockedUntil: "2026-12-15T15:00:30.000Z" };
+    const first = await t.service.inviteNext({ count: 1, ifLastRun: "seen", runId: "c-early" });
+    check("refused while the run it saw is still going: \"a run is already going\", and no record kept", first.error === "a run is already going" && !t.store.records.has("c-early"), t.store.records.get("c-early"));
+    t.clock.advance(31_000);
+    const again = await t.service.inviteNext({ count: 1, ifLastRun: "seen", runId: "c-early" });
+    check("...a later copy of it then runs, and its record says so", again.invited?.length === 1 && t.store.records.get("c-early")?.finishedAt && !t.store.records.get("c-early").refused);
+}
+{
+    // ifLastRun null, refused, and the row has gone by the time it's read (deleted by hand): not "send null"
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    t.store.startRun = async () => false;
+    t.store.getRun = async () => null;
+    const answer = await t.service.inviteNext({ count: 1, ifLastRun: null, runId: "c-null" });
+    check("ifLastRun null, refused, and the row gone when read: \"a run is already going\", not \"send null\", and no record", answer.error === "a run is already going" && !t.store.records.has("c-null"), answer);
 }
 {
     // Keeping a refusal's record fails: only a warning (the console then says it didn't start, which is true)
