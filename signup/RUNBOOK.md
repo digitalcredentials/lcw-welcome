@@ -72,12 +72,12 @@ cat > free-run.json <<EOF
 {":id": {"S": "<runId>"}, ":now": {"S": "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"}, ":r": {"S": "{\"error\": \"freed by hand\"}"}}
 EOF
 aws dynamodb update-item --table-name lcw-welcome-counters --key '{"key":{"S":"invite-run"}}' \
-  --update-expression "SET finishedAt = :now, #r = :r REMOVE lockedUntil" --condition-expression "runId = :id" \
+  --update-expression "SET finishedAt = :now, #r = :r REMOVE lockedUntil" --condition-expression "runId = :id AND attribute_exists(lockedUntil)" \
   --expression-attribute-names '{"#r":"result"}' --expression-attribute-values file://free-run.json
 rm free-run.json
 ```
 
-The console then shows that run as done, with the result "freed by hand".
+The console then shows that run as done, with the result "freed by hand". If it answers `ConditionalCheckFailedException`, the row isn't that run's, or holds no lock: nothing was changed.
 
 Anyone the cut-off run was partway through inviting is invited by the next run, once 15 minutes have passed.
 

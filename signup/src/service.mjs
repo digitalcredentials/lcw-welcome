@@ -377,8 +377,8 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
     // run (one is made if not given), so the caller can tell its run from another.
     // A run must send ifLastRun (the runId of the last run the caller saw, or null
     // if it saw none), and then only starts if no other run has started since; or
-    // fromTerminal: true, from someone waiting for the answer, which skips that
-    // check. A start with the runId the row already holds is refused (a repeat of
+    // fromTerminal: true (not both), from someone waiting for the answer, which
+    // skips that check. A start with the runId the row already holds is refused (a repeat of
     // the same start). Stops early (stoppedEarly) if the time left, from
     // timeLeft(), runs low, and (stoppedOnFailures) after FAILURES_IN_A_ROW
     // failures in a row.
@@ -395,6 +395,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
             return { error: "ifLastRun must be the runId of the last run, or null if there's been none" };
         }
         if (fromTerminal !== undefined && fromTerminal !== true) return { error: "fromTerminal must be true, or left out" };
+        if (fromTerminal && ifLastRun !== undefined) return { error: "send ifLastRun or fromTerminal, not both" };
         if (givenRunId !== undefined && (typeof givenRunId !== "string" || !RUN_ID.test(givenRunId))) {
             return { error: "runId must be 1 to 100 letters, digits or hyphens" };
         }
@@ -415,9 +416,17 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
             started = await store.startRun(run);
         } catch (error) {
             // The lock may have been taken even so (the write landed, its answer was lost): free it if so
-            // If that also fails, or finds no lock of this run's (its write may still land), say so
+            // If that fails, and the row may hold this run's lock, say so. If the row is another run's,
+            // the lock wasn't taken (the start's write could still land late, which is rare).
             const freed = await store.finishRun(runId, clock().toISOString(), { runId, error: "the run couldn't start" }).catch(() => false);
-            if (!freed) log.error(`INVITE_FAILED: a run couldn't start, and its lock may be held until ${lockedUntil} (RUNBOOK.md, "A run shown as going")`);
+            if (!freed) {
+                const row = await store.getRun().catch(() => undefined);
+                if (row === undefined || row?.runId === runId) {
+                    log.error(`INVITE_FAILED: a run couldn't start, and its lock (runId ${runId}) may be held until ${lockedUntil} (RUNBOOK.md, "A run shown as going")`);
+                } else {
+                    log.warn("A run couldn't start; its lock wasn't taken");
+                }
+            }
             throw error;
         }
         if (!started) {

@@ -348,11 +348,13 @@ for (const what of ["mintCode", "sendEmail"]) {
         ["startedBy", 42], ["startedBy", ""], ["startedBy", "   "], ["startedBy", null], ["startedBy", "x".repeat(255)],
         ["ifLastRun", 7], ["ifLastRun", ""], ["ifLastRun", {}], ["ifLastRun", "x".repeat(101)],
         ["fromTerminal", false], ["fromTerminal", "true"], ["fromTerminal", 1],
+        ["fromTerminal", true, { ifLastRun: null }],
         ["runId", ""], ["runId", 5], ["runId", "has space"], ["runId", "x".repeat(101)], ["runId", "a/b"]
     ];
-    for (const [field, value] of bad) {
-        const answer = await t.service.inviteNext({ count: 1, [field]: value });
-        check(`${field} ${JSON.stringify(value).slice(0, 20)} is refused: nothing invited, no run recorded`, typeof answer.error === "string" && answer.error.startsWith(field) && t.sendEmail.sent.length === 0 && t.store.run === null, answer);
+    for (const [field, value, also = {}] of bad) {
+        const answer = await t.service.inviteNext({ count: 1, [field]: value, ...also });
+        const label = `${field} ${JSON.stringify(value).slice(0, 20)}${Object.keys(also).length ? " with " + JSON.stringify(also) : ""}`;
+        check(`${label} is refused: nothing invited, no run recorded`, typeof answer.error === "string" && (answer.error.startsWith(field) || answer.error.includes("not both")) && t.sendEmail.sent.length === 0 && t.store.run === null, answer);
     }
     check("a long but valid startedBy (254, and spaces around it) is taken", (await t.service.inviteNext({ count: 1, startedBy: ` ${"x".repeat(242)}@example.org ` })).invited?.length === 1);
 }
@@ -433,17 +435,27 @@ for (const what of ["mintCode", "sendEmail"]) {
     check("with ifLastRun, and the row can't be read: \"a run is already going\"", (await t.service.inviteNext({ count: 1, ifLastRun: "older" })).error === "a run is already going");
 }
 {
-    // Taking the lock fails, and so does freeing it: the team is told it may be held until lockedUntil
+    // Taking the lock fails though it landed, and freeing it fails too: the team is told it may be held until lockedUntil
     const t = setup({ autoInviteLimit: 0 });
     await t.signUp(person(1));
-    t.store.startRun = async () => { throw new Error("injected: startRun's answer was lost"); };
+    const realStart = t.store.startRun;
+    t.store.startRun = async (run) => { await realStart(run); throw new Error("injected: startRun's answer was lost"); };
     t.store.finishRun = async () => { throw new Error("injected: finishRun failed"); };
     try { await t.service.inviteNext({ count: 1 }); } catch { /* expected */ }
-    t.store.finishRun = async () => false;   // the cleanup finds no lock of this run's: its write may still land
+    const held = t.store.run;
+    check("taking the lock (it landed) and freeing it both fail: INVITE_FAILED names the runId and until when",
+        t.log.lines.some((l) => l.startsWith(`error INVITE_FAILED: a run couldn't start, and its lock (runId ${held.runId}) may be held until ${held.lockedUntil}`)), t.log.lines);
+    // The start didn't land, and the cleanup finds the row is another run's: the lock wasn't taken, so only a warning
+    t.clock.set(new Date(Date.parse(held.lockedUntil) + 1).toISOString());   // the held lock has lapsed
+    t.store.startRun = async () => { throw new Error("injected: startRun failed"); };
+    t.store.finishRun = async () => false;
     try { await t.service.inviteNext({ count: 1 }); } catch { /* expected */ }
-    check("...and the same when the cleanup finds no lock of the run's", t.log.lines.filter((l) => l.includes("its lock may be held until")).length === 2);
-    check("taking the lock and freeing it both fail: INVITE_FAILED says the lock may be held, and until when",
-        t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run couldn't start, and its lock may be held until 2026-12-15T15:16")), t.log.lines);
+    check("...but when the row is another run's, it only warns that the lock wasn't taken",
+        t.log.lines.filter((l) => l.includes("may be held until")).length === 1 && t.log.lines.some((l) => l.startsWith("warn") && l.includes("lock wasn't taken")));
+    // ...and when the row can't be read, it may be held, so it alerts
+    t.store.getRun = async () => { throw new Error("injected"); };
+    try { await t.service.inviteNext({ count: 1 }); } catch { /* expected */ }
+    check("...and when the row can't be read, it alerts", t.log.lines.filter((l) => l.includes("may be held until")).length === 2);
 }
 
 // --- One of the first N whose invite failed isn't overtaken by later sign-ups
