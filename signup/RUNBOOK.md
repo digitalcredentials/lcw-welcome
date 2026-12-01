@@ -93,7 +93,7 @@ The alert "a run (runId …) finished, but its record wasn't kept" means the run
 aws dynamodb get-item --table-name lcw-welcome-counters --key '{"key":{"S":"invite-run#<runId>"}}' --consistent-read
 ```
 
-`finishedAt` and `result`: it went, and `result` is its answer. `refused`: it didn't start, and why. Nothing: it hasn't finished, or Lambda dropped the start, or (after this alert) the record wasn't kept.
+`finishedAt` and `result`: it went, and `result` is its answer. `refused`: it didn't start, and why; but after this alert, a `refused` record for that runId may be wrong (a second copy of the start, which Lambda can deliver, refused after the run went), so go by the log. Nothing: it hasn't finished, or Lambda dropped the start, or (after this alert) the record wasn't kept.
 
 ## When an alert arrives
 

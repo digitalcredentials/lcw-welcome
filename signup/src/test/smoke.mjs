@@ -208,12 +208,14 @@ function startInBackground(who, count, ifLastRun) {
 }
 
 // What the console shows, found as README.md's "Inviting the next group" says: its own record, or
-// the row holding its runId, read every second for up to 90 seconds. A reset stops it (resets counts them).
+// the row holding its runId, read every second: for up to 90 seconds until it's seen, then for as long as
+// it's going. A reset stops it (resets counts them).
 let resets = 0;
 async function watch(who, runId) {
     const since = resets;
     let going = false;
-    for (let i = 0; i < 90; i++) {
+    // Once going, at most the lock's longest (16 minutes) and a little more
+    for (let i = 0; i < (going ? 1000 : 90); i++) {
         let record, row;
         try {
             [record, row] = [await inviteRun(`invite-run#${runId}`), await inviteRun()];
@@ -225,7 +227,11 @@ async function watch(who, runId) {
         if (resets !== since) return;
         if (record?.finishedAt) return note(`${who}: the console shows: done, ${(() => { const r = JSON.parse(record.result); return r.error ?? `${r.invited.length} invited`; })()}`);
         if (record?.refused) return note(`${who}: the console shows: didn't start: ${record.refused}`);
-        if (row?.runId === runId && !going) { going = true; note(`${who}: the console shows: going`); }
+        if (row?.runId === runId) {
+            if (row.finishedAt) return note(`${who}: the console shows: done, ${(() => { const r = JSON.parse(row.result); return r.error ?? `${r.invited.length} invited`; })()}`);
+            if (!(row.lockedUntil > new Date().toISOString())) return note(`${who}: the console shows: cut off (a timeout or a crash)`);
+            if (!going) { going = true; note(`${who}: the console shows: going`); }
+        }
         await new Promise((r) => setTimeout(r, 1000));
     }
     if (!going && resets === since) note(`${who}: the console shows: didn't start (no trace after 90 seconds)`);

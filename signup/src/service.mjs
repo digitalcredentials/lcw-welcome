@@ -55,6 +55,10 @@ const NEEDS_TO_MINT_MS = 17_000, NEEDS_TO_SEND_MS = 8_000;
 // Lambda's longest timeout, 15 minutes) and a minute more
 const MAX_RUN_MS = 900_000, LOCK_SPARE_MS = 60_000;
 const RUN_ID = /^[A-Za-z0-9-]{1,100}$/;
+// A run doesn't start another invite with less than this left: room for one invite (NEEDS_TO_MINT_MS,
+// and putting it back if it fails) and then for keeping its record and answer (two writes, each tried
+// 3 times: about 12 seconds at most), before the function's timeout
+const RUN_STOPS_AT_MS = 45_000;
 // How long a console start's record (invite-run#<runId>) is kept
 const RECORD_DAYS = 7;
 
@@ -420,7 +424,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         if (typeof dryRun !== "boolean") return { error: "dryRun must be true or false" };
         // A dry run needs nothing else; the rest only matter to a real run
         if (dryRun) return { dryRun: true, wouldInvite: await listNext(count) };
-        if (startedBy !== undefined && (typeof startedBy !== "string" || startedBy.trim().length > MAX.email || !EMAIL.test(startedBy.trim()))) {
+        if (startedBy !== undefined && (typeof startedBy !== "string" || startedBy.trim().length > MAX.email || !/^[^\s@]+@[^\s@]+$/.test(startedBy.trim()))) {
             return { error: "startedBy must be the email of whoever started the run" };
         }
         if (ifLastRun !== undefined && ifLastRun !== null && (typeof ifLastRun !== "string" || !ifLastRun || ifLastRun.length > 100)) {
@@ -464,7 +468,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
             const why = last === undefined ? "going"
                 : last?.runId === runId ? "repeat"
                 : (last?.lockedUntil && last.lockedUntil > now.toISOString()) || (last && last.runId === ifLastRun) || ifLastRun === undefined ? "going"
-                : last === null ? "none" : "since";
+                : last === null ? (typeof ifLastRun === "string" ? "none" : "going") : "since";
             log.warn(`A run of "invite the next N" (runId ${runId}) didn't start: ${{ going: "another run is going", repeat: "it repeats a start already made", since: "another run has started since the caller last looked", none: "ifLastRun names a run, but there's been none" }[why]}`);
             const answer = {
                 going: { error: "a run is already going" },
@@ -472,9 +476,12 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
                 since: { error: "another run has started since you last looked, so this one didn't start: check that run's result first" },
                 none: { error: "ifLastRun names a run, but there's been none: send null" }
             }[why];
-            // The console's own record of it; never for a repeat, whose record is the run that went, nor
-            // when the row couldn't be read, as then why (or whether it's a repeat) can't be told
-            if (givenRunId !== undefined && why !== "repeat" && last !== undefined) await recordRefused(runId, answer.error);
+            // The console's own record of it, only when this start can never run: the row has moved on from
+            // the run it named in ifLastRun (runIds never come back). Not when the row still holds that run
+            // (a later copy of this start, Lambda delivering it again, could then run), nor for a repeat
+            // (its record is the run that went), nor when the row couldn't be read (why can't be told).
+            const final = last !== undefined && why !== "repeat" && ifLastRun !== undefined && (last?.runId ?? null) !== ifLastRun;
+            if (givenRunId !== undefined && final) await recordRefused(runId, answer.error);
             return answer;
         }
 
@@ -497,7 +504,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         const results = { invited: [], skipped: [], failed: [], capReached: false, stoppedEarly: false, stoppedOnFailures: false };
         let failedInARow = 0;
         for (const [i, person] of people.entries()) {
-            if (timeLeft() < 30_000) { results.stoppedEarly = true; break; }
+            if (timeLeft() < RUN_STOPS_AT_MS) { results.stoppedEarly = true; break; }
             let result;
             try {
                 result = await inviteOne(person.email, timeLeft, { countRefusals: true });
