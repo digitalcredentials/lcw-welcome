@@ -72,7 +72,7 @@ cat > free-run.json <<EOF
 {":id": {"S": "<runId>"}, ":now": {"S": "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"}, ":r": {"S": "{\"error\": \"freed by hand\"}"}}
 EOF
 aws dynamodb update-item --table-name lcw-welcome-counters --key '{"key":{"S":"invite-run"}}' \
-  --update-expression "SET finishedAt = :now, #r = :r REMOVE lockedUntil" --condition-expression "runId = :id AND attribute_exists(lockedUntil)" \
+  --update-expression "SET finishedAt = :now, #r = :r REMOVE lockedUntil, startToken" --condition-expression "runId = :id AND attribute_exists(lockedUntil)" \
   --expression-attribute-names '{"#r":"result"}' --expression-attribute-values file://free-run.json
 rm free-run.json
 ```
@@ -85,12 +85,22 @@ Anyone the cut-off run was partway through inviting is invited by the next run, 
 
 The alert "a run finished, but its lock had been freed … or another run had started" means a run went on after its lock was freed by hand, or lapsed. Its invites went (the log has its counts), but the row doesn't show it: it shows whatever came after, so don't free anything. Nobody is invited twice, even if two runs overlapped: each person is claimed by one run at a time. Next time, free a lock by hand only once sure no run is going (above).
 
+### A run the console says didn't start
+
+The alert "a run (runId …) finished, but its record wasn't kept" means the run went, but if a newer run replaced the `invite-run` row before the console looked, the console may say it didn't start. Tell whoever started it (the log line before it names the run's counts) not to start it again; if they already did, the people it invited were the next in the queue, so nobody was invited twice. Each console start keeps its own record, `invite-run#<runId>`, for 7 days:
+
+```bash
+aws dynamodb get-item --table-name lcw-welcome-counters --key '{"key":{"S":"invite-run#<runId>"}}' --consistent-read
+```
+
+`finishedAt` and `result`: it went, and `result` is its answer. `refused`: it didn't start, and why. Nothing: it hasn't finished, or Lambda dropped the start, or (after this alert) the record wasn't kept.
+
 ## When an alert arrives
 
 | Alert | What it means | What to do |
 |---|---|---|
 | `lcw-welcome-daily-email-cap-reached` | Today's emails (UTC) reached `DailyEmailCap`. No more invites go out until tomorrow (UTC). Nobody is lost: they stay queued, and anyone among the first 100 keeps their place. | Look at today's sign-ups. **If they look real**, raise `DailyEmailCap` (redeploy) or wait for tomorrow, then run "invite the next N". **If they look like junk**, see "A flood of junk sign-ups". |
-| `lcw-welcome-signup-problems` | An invite failed, or a sign-up did. The person is back in their place in the queue, unless their invite has now failed 3 times. | Read the log (below). **"(making the code)"** means lcw-back-end's `/registration-codes` is failing: tell James. **"(sending the email)"** means SES is failing: check SES in the console (sending paused, a quota, the domain). **"3 invites failed in a row"** means one of those is down or set up wrong (SES refusing every address, say: check `FromEmail`). Once fixed, run "invite the next N"; the people who failed go first. **"set aside as failed"** means SES refused one address 3 times: see "Failed sign-ups". **"wasn't enough time left"** means an invite was too slow to start, in a sign-up's request or in an "invite the next N" run (which then stops early): they keep their place; run "invite the next N" to invite them, once no run is going. Often, DynamoDB or lcw-back-end is slow. **"a run's answer wasn't recorded, so the admin console shows it as going"** or **"a run couldn't start"**: see "A run shown as going". **"its lock had been freed … or another run had started"**: see "A run's lock was freed while it was going". |
+| `lcw-welcome-signup-problems` | An invite failed, or a sign-up did. The person is back in their place in the queue, unless their invite has now failed 3 times. | Read the log (below). **"(making the code)"** means lcw-back-end's `/registration-codes` is failing: tell James. **"(sending the email)"** means SES is failing: check SES in the console (sending paused, a quota, the domain). **"3 invites failed in a row"** means one of those is down or set up wrong (SES refusing every address, say: check `FromEmail`). Once fixed, run "invite the next N"; the people who failed go first. **"set aside as failed"** means SES refused one address 3 times: see "Failed sign-ups". **"wasn't enough time left"** means an invite was too slow to start, in a sign-up's request or in an "invite the next N" run (which then stops early): they keep their place; run "invite the next N" to invite them, once no run is going. Often, DynamoDB or lcw-back-end is slow. **"a run's answer wasn't recorded, so the admin console shows it as going"** or **"a run couldn't start"**: see "A run shown as going". **"its lock had been freed … or another run had started"**: see "A run's lock was freed while it was going". **"its record wasn't kept"**: see "A run the console says didn't start". |
 | `lcw-welcome-signup-function-errors` / `lcw-welcome-invite-function-errors` | A function crashed or timed out. | Read its log. An invite cut off partway can be finished after 15 minutes, by the next "invite the next N" (run it) or by the person signing up again, with the code already made. |
 
 Reading the logs:

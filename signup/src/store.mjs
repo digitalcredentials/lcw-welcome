@@ -42,6 +42,11 @@
 //                          lockedUntil has passed, with no finishedAt, was cut off
 //                          (a crash or a timeout), and its lock has lapsed.
 //                          The admin console (lcw-admin-back-end) reads this row.
+//   invite-run#<runId>     how one start from the console ended, kept 7 days (removeAt),
+//                          so the console can find it after a newer run has replaced
+//                          invite-run: runId, and once finished, startedAt, startedBy,
+//                          count, finishedAt and result; or if refused, refusedAt and
+//                          refused (the error it answered).
 import {
     DynamoDBClient, GetItemCommand, PutItemCommand, UpdateItemCommand, QueryCommand,
     ConditionalCheckFailedException
@@ -311,6 +316,46 @@ export function dynamoStore({
             const run = plain(Item);
             if (run?.result !== undefined) run.result = JSON.parse(run.result);
             return run;
+        },
+
+        // A console start's record (invite-run#<runId>), once it has finished: startedAt,
+        // startedBy, count, finishedAt and result. Replaces a refusal recorded for the
+        // same runId, as the run went after all. Safe to repeat.
+        async recordRunFinished(runId, { startedAt, startedBy, count, finishedAt, result }, removeAt) {
+            await client.send(new UpdateItemCommand({
+                TableName: countersTable,
+                Key: { key: S(`invite-run#${runId}`) },
+                UpdateExpression: "SET runId = :runId, startedAt = :startedAt, #count = :count, finishedAt = :finishedAt, #result = :result, removeAt = :removeAt" +
+                    (startedBy ? ", startedBy = :startedBy" : "") + " REMOVE refusedAt, refused",
+                ExpressionAttributeNames: { "#count": "count", "#result": "result" },
+                ExpressionAttributeValues: {
+                    ":runId": S(runId), ":startedAt": S(startedAt), ":count": N(count), ":finishedAt": S(finishedAt),
+                    ":result": S(JSON.stringify(result)), ":removeAt": N(removeAt), ...(startedBy && { ":startedBy": S(startedBy) })
+                }
+            }));
+        },
+
+        // A console start's record, when it was refused: refusedAt and refused (the
+        // error it answered). Only if there's no record yet, so it never hides a run
+        // that went. False if there was one.
+        async recordRunRefused(runId, refusedAt, refused, removeAt) {
+            const done = await conditional(client, new UpdateItemCommand({
+                TableName: countersTable,
+                Key: { key: S(`invite-run#${runId}`) },
+                UpdateExpression: "SET runId = :runId, refusedAt = :refusedAt, refused = :refused, removeAt = :removeAt",
+                ConditionExpression: "attribute_not_exists(#key)",
+                ExpressionAttributeNames: { "#key": "key" },
+                ExpressionAttributeValues: { ":runId": S(runId), ":refusedAt": S(refusedAt), ":refused": S(refused), ":removeAt": N(removeAt) }
+            }));
+            return done !== false;
+        },
+
+        // A console start's record, with result parsed; null if there's none
+        async getRunRecord(runId) {
+            const { Item } = await client.send(new GetItemCommand({ TableName: countersTable, Key: { key: S(`invite-run#${runId}`) }, ConsistentRead: true }));
+            const record = plain(Item);
+            if (record?.result !== undefined) record.result = JSON.parse(record.result);
+            return record;
         },
 
         async count(counter) {

@@ -299,6 +299,28 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     run = await t.store.getRun();
     const winnerAnswer = [a, b].find((r) => r.invited);
     check("...and the row holds the run that went, with its answer", run.runId === winnerAnswer.runId && JSON.stringify(run.result) === JSON.stringify(winnerAnswer) && !run.lockedUntil);
+
+    // Console starts' records (invite-run#<runId>): a short run replaced by the next one can still be found
+    t.clock.set("2026-12-15T17:00:00.000Z");
+    const quick = await t.service.inviteNext({ count: 1, runId: "console-quick", ifLastRun: run.runId, startedBy: "a@dcc.example" });
+    const next = await t.service.inviteNext({ count: 1, runId: "console-next", ifLastRun: "console-quick", startedBy: "b@dcc.example" });
+    const late = await t.service.inviteNext({ count: 1, runId: "console-late", ifLastRun: "console-quick", startedBy: "c@dcc.example" });
+    const quickRecord = await t.store.getRunRecord("console-quick");
+    check("a console run replaced on invite-run by the next one: its own record still has its answer",
+        quick.invited?.length === 1 && next.invited?.length === 1 && (await t.store.getRun()).runId === "console-next" &&
+        quickRecord?.finishedAt && JSON.stringify(quickRecord.result) === JSON.stringify(quick) && quickRecord.startedBy === "a@dcc.example" && quickRecord.count === 1 && !quickRecord.refused, quickRecord);
+    const rawRecord = (await client.send(new GetItemCommand({ TableName: t.countersTable, Key: { key: { S: "invite-run#console-quick" } } }))).Item;
+    check("...kept 7 days: removeAt, which DynamoDB's TTL deletes it after", Number(rawRecord?.removeAt?.N) === Date.parse("2026-12-15T17:00:00.000Z") / 1000 + 7 * 86_400, rawRecord);
+    const lateRecord = await t.store.getRunRecord("console-late");
+    check("a refused console start's record says why", late.error && lateRecord?.refused === late.error && !lateRecord.finishedAt, lateRecord);
+    const again = await t.service.inviteNext({ count: 1, runId: "console-next", ifLastRun: "console-next" });
+    check("a repeat of a start that went is refused, and its record is still the run's answer",
+        again.error === "this run has already been started" && (await t.store.getRunRecord("console-next")).result?.invited?.length === 1 && !(await t.store.getRunRecord("console-next")).refused);
+    check("a refusal is never recorded over a record that's there", !(await t.store.recordRunRefused("console-quick", "2026-12-15T18:00:00.000Z", "x", 1)) && (await t.store.getRunRecord("console-quick")).finishedAt);
+    await t.store.recordRunFinished("console-late", { startedAt: "a", count: 1, finishedAt: "b", result: { runId: "console-late", invited: [] } }, 1);
+    const wentAfterAll = await t.store.getRunRecord("console-late");
+    check("...but a finished run's record replaces a refusal (a later copy of the start went)", wentAfterAll.finishedAt === "b" && wentAfterAll.refused === undefined && wentAfterAll.refusedAt === undefined, wentAfterAll);
+    check("no record for a runId never sent: null", (await t.store.getRunRecord("never")) === null);
 }
 
 // --- The handler passes startedBy and ifLastRun on (invite.mjs, with its own store on DynamoDB Local).
@@ -314,19 +336,24 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     const context = { getRemainingTimeInMillis: () => 900_000 };
     const logged = [];
     const quiet = console.log; console.log = (...parts) => logged.push(parts.join(" ")); const quietWarn = console.warn; console.warn = () => {};
-    const badBy = await handler({ count: 1, startedBy: 42 }, context);
-    const badIf = await handler({ count: 1, ifLastRun: 7 }, context);
+    let badBy, badIf, stale, noneSeen, going, neither, badId, repeat;
     const store = dynamoStore({ client, ...tables });
-    await store.startRun({ runId: "last", startToken: "tlast", startedAt: "2026-01-01T00:00:00.000Z", count: 1, lockedUntil: "2026-01-01T00:16:00.000Z" });
-    await store.finishRun("tlast", "2026-01-01T00:01:00.000Z", { runId: "last" });
-    const stale = await handler({ count: 1, ifLastRun: "older", startedBy: "admin@dcc.example" }, context);
-    const noneSeen = await handler({ count: 1, ifLastRun: null }, context);
-    await store.startRun({ runId: "going", startToken: "tgoing", startedAt: new Date().toISOString(), count: 1, lockedUntil: new Date(Date.now() + 600_000).toISOString(), startedBy: "other@dcc.example" });
-    const going = await handler({ count: 1, startedBy: "admin@dcc.example", fromTerminal: true }, context);
-    const neither = await handler({ count: 1 }, context);
-    const badId = await handler({ count: 1, ifLastRun: null, runId: "no spaces allowed" }, context);
-    const repeat = await handler({ count: 1, fromTerminal: true, runId: "going" }, context);
-    console.log = quiet; console.warn = quietWarn;
+    try {
+        badBy = await handler({ count: 1, startedBy: 42 }, context);
+        badIf = await handler({ count: 1, ifLastRun: 7 }, context);
+        await store.startRun({ runId: "last", startToken: "tlast", startedAt: "2026-01-01T00:00:00.000Z", count: 1, lockedUntil: "2026-01-01T00:16:00.000Z" });
+        await store.finishRun("tlast", "2026-01-01T00:01:00.000Z", { runId: "last" });
+        stale = await handler({ count: 1, ifLastRun: "older", startedBy: "admin@dcc.example" }, context);
+        noneSeen = await handler({ count: 1, ifLastRun: null }, context);
+        await store.startRun({ runId: "going", startToken: "tgoing", startedAt: new Date().toISOString(), count: 1, lockedUntil: new Date(Date.now() + 600_000).toISOString(), startedBy: "other@dcc.example" });
+        going = await handler({ count: 1, startedBy: "admin@dcc.example", fromTerminal: true }, context);
+        neither = await handler({ count: 1 }, context);
+        badId = await handler({ count: 1, ifLastRun: null, runId: "no spaces allowed" }, context);
+        repeat = await handler({ count: 1, fromTerminal: true, runId: "going" }, context);
+    } finally {
+        // Put back even if a call throws, so the checks' own output isn't swallowed
+        console.log = quiet; console.warn = quietWarn;
+    }
     check("the handler passes startedBy on: a bad one is refused", badBy.error?.startsWith("startedBy"), badBy);
     check("...and ifLastRun: a bad one is refused", badIf.error?.startsWith("ifLastRun"), badIf);
     check("...an older run's id is refused", stale.error?.startsWith("another run has started"), stale);

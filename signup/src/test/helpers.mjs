@@ -2,11 +2,11 @@
 // same rules as store.mjs's conditions, and fakes for the code minter and mailer.
 
 export function memoryStore() {
-    const signups = new Map(), counters = new Map();
+    const signups = new Map(), counters = new Map(), records = new Map();
     let run = null;
     const copy = (row) => (row ? { ...row } : null);
     return {
-        signups, counters,
+        signups, counters, records,
         async getSignup(email) { return copy(signups.get(email)); },
         async createSignup({ email, name, organization, signedUpAt }) {
             if (signups.has(email)) return false;
@@ -84,7 +84,17 @@ export function memoryStore() {
             Object.assign(run, { finishedAt, result: JSON.parse(JSON.stringify(result)) });
             return true;
         },
-        async getRun() { return run ? structuredClone(run) : null; }
+        async getRun() { return run ? structuredClone(run) : null; },
+        // Console starts' records (invite-run#<runId>)
+        async recordRunFinished(runId, { startedAt, startedBy, count, finishedAt, result }, removeAt) {
+            records.set(runId, { key: `invite-run#${runId}`, runId, startedAt, count, finishedAt, result: JSON.parse(JSON.stringify(result)), removeAt, ...(startedBy && { startedBy }) });
+        },
+        async recordRunRefused(runId, refusedAt, refused, removeAt) {
+            if (records.has(runId)) return false;
+            records.set(runId, { key: `invite-run#${runId}`, runId, refusedAt, refused, removeAt });
+            return true;
+        },
+        async getRunRecord(runId) { return records.has(runId) ? structuredClone(records.get(runId)) : null; }
     };
 }
 

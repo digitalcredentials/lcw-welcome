@@ -16,7 +16,7 @@ const person = (i) => ({ name: `Person ${i}`, email: `p${i}@example.org` });
 // The store, with call number `at` failing (mode "before" or "after") until off() is called
 function faulty(store, at, mode) {
     let n = 0;
-    const wrapped = { signups: store.signups, counters: store.counters, calls: [] };
+    const wrapped = { signups: store.signups, counters: store.counters, records: store.records, calls: [] };
     for (const [name, fn] of Object.entries(store)) {
         if (typeof fn !== "function") continue;
         wrapped[name] = async (...args) => {
@@ -78,13 +78,15 @@ const scenarios = [
         name: "\"invite the next 3\", as the admin console starts it",
         config: { autoInviteLimit: 0 },
         prepare: async (t) => { for (let i = 1; i <= 3; i++) await t.service.signUp(person(i), `10.0.0.${i}`); },
-        act: (t) => t.service.inviteNext({ count: 3, ifLastRun: t.store.run?.runId ?? null }),
+        act: (t) => t.service.inviteNext({ count: 3, ifLastRun: t.store.run?.runId ?? null, runId: "console-1" }),
         // The admin runs it again; anyone stuck is picked up once 15 minutes have passed
-        recover: async (t) => { t.clock.advance(16 * MINUTE); await t.service.inviteNext({ count: 3, ifLastRun: t.store.run?.runId ?? null }); },
+        recover: async (t) => { t.clock.advance(16 * MINUTE); await t.service.inviteNext({ count: 3, ifLastRun: t.store.run?.runId ?? null, runId: "console-2" }); },
         expect: Object.fromEntries([1, 2, 3].map((i) => [`p${i}@example.org`, { status: "invited", autoInvite: 0 }])),
         // Only taking the run's lock or reading the queue may make the whole run fail; after that, it reports who failed instead
         mayThrow: (failed) => failed === "startRun" || failed === "listQueued",
-        run: true
+        run: true,
+        // The console's own record of the run it started again, whatever failed the first time
+        record: "console-2"
     }
 ];
 
@@ -115,6 +117,7 @@ function problems(t, scenario, emailsBefore, threw) {
     }
     // The run's lock is never left held, and the last run's answer is recorded
     if (scenario.run && (t.store.run?.lockedUntil || !t.store.run?.result || t.store.run.result.error)) found.push(`the last run was left ${JSON.stringify(t.store.run)}`);
+    if (scenario.record && JSON.stringify(t.store.records.get(scenario.record)?.result) !== JSON.stringify(t.store.run?.result)) found.push(`the console's record of ${scenario.record} is ${JSON.stringify(t.store.records.get(scenario.record))}, not the run's answer`);
     if (threw && !(scenario.mayThrow?.(t.store.failed) ?? true)) found.push(`it threw (${threw}) instead of carrying on`);
     return found;
 }
