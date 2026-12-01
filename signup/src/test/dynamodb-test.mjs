@@ -312,7 +312,8 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     });
     const { handler } = await import("../invite.mjs");
     const context = { getRemainingTimeInMillis: () => 900_000 };
-    const quiet = console.log; console.log = () => {}; const quietWarn = console.warn; console.warn = () => {};
+    const logged = [];
+    const quiet = console.log; console.log = (...parts) => logged.push(parts.join(" ")); const quietWarn = console.warn; console.warn = () => {};
     const badBy = await handler({ count: 1, startedBy: 42 }, context);
     const badIf = await handler({ count: 1, ifLastRun: 7 }, context);
     const store = dynamoStore({ client, ...tables });
@@ -330,6 +331,7 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     check("...and ifLastRun: a bad one is refused", badIf.error?.startsWith("ifLastRun"), badIf);
     check("...an older run's id is refused", stale.error?.startsWith("another run has started"), stale);
     check("...as is null once there's been a run", noneSeen.error?.startsWith("another run has started"), noneSeen);
+    check("the handler's log line names the runId sent, so a refused console start can be found", logged.some((l) => l.includes('runId "going"') && l.includes("this run has already been started")), logged);
     check("...and fromTerminal: neither it nor ifLastRun is refused", neither.error?.startsWith("send ifLastRun"), neither);
     check("...and runId: a bad one is refused", badId.error?.startsWith("runId"), badId);
     check("...and a start with the going run's runId is refused as a repeat", repeat.error === "this run has already been started", repeat);

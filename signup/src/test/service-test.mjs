@@ -338,6 +338,7 @@ for (const what of ["mintCode", "sendEmail"]) {
     const neither = await t.raw.inviteNext({ count: 2 });
     check("neither ifLastRun nor fromTerminal: refused, nobody invited, the row untouched", neither.error?.startsWith("send ifLastRun") && t.sendEmail.sent.length === 4 && t.store.run.runId === third.runId, neither);
     check("...though a dry run needs neither", (await t.raw.inviteNext({ count: 2, dryRun: true })).wouldInvite.length === 2);
+    check("...and a dry run ignores the fields only a run uses, even odd ones", (await t.raw.inviteNext({ count: 2, dryRun: true, startedBy: null, fromTerminal: true, ifLastRun: null, runId: "a b" })).wouldInvite?.length === 2);
     const noCheck = await t.service.inviteNext({ count: 2, fromTerminal: true });
     check("fromTerminal: true: runs with no ifLastRun check", noCheck.invited.join() === "p5@example.org,p6@example.org");
 }
@@ -390,7 +391,7 @@ for (const what of ["mintCode", "sendEmail"]) {
     let calls = 0;
     t.store.finishRun = async () => { if (++calls === 1) { delete t.store.run.lockedUntil; throw new Error("injected: finishRun timed out"); } return false; };
     await t.service.inviteNext({ count: 1 });
-    check("a retry that finds the lock freed meanwhile (no answer recorded): alerts that the lock had been freed", calls === 2 && t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run finished, but its lock had been freed")));
+    check("a retry that finds the lock freed meanwhile (no answer recorded): alerts that the lock had been freed", calls === 2 && t.log.lines.some((l) => (l.startsWith("error INVITE_FAILED: a run (runId ") && l.includes(") finished, but its lock had been freed"))));
 }
 {
     // A run that fails partway (reading the queue) still frees its lock and records why
@@ -475,7 +476,7 @@ for (const what of ["mintCode", "sendEmail"]) {
     t.store.listQueued = async (...args) => { delete t.store.run.lockedUntil; return realList(...args); };   // freed by hand meanwhile
     await t.service.inviteNext({ count: 1, fromTerminal: true });
     check("a run whose lock was freed by hand meanwhile: its answer isn't recorded, and the alert says so",
-        t.store.run.result === undefined && t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run finished, but its lock had been freed")));
+        t.store.run.result === undefined && t.log.lines.some((l) => (l.startsWith("error INVITE_FAILED: a run (runId ") && l.includes(") finished, but its lock had been freed"))));
 }
 {
     // ifLastRun names a run, but there's been none

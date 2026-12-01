@@ -66,6 +66,8 @@ export const handler = async (event, context) => {
     }
     // Counts only: the answer goes to the admin console, the log keeps no addresses
     const counts = Object.fromEntries(Object.entries(result).map(([k, v]) => [k, Array.isArray(v) ? v.length : v]));
-    console.log(`Invite the next N (count: ${JSON.stringify(event?.count ?? null)}${event?.dryRun === true ? ", dry run" : ""}):`, JSON.stringify(counts));
+    // The runId sent, if any, so a console's start can be found in the log even when it was refused
+    const sent = typeof event?.runId === "string" ? `, runId ${JSON.stringify(event.runId.slice(0, 100))}` : "";
+    console.log(`Invite the next N (count: ${JSON.stringify(event?.count ?? null)}${event?.dryRun === true ? ", dry run" : ""}${sent}):`, JSON.stringify(counts));
     return result;
 };
