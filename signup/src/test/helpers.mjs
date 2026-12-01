@@ -159,11 +159,11 @@ export function checker() {
     return { check, done };
 }
 
-// The service as a terminal would use it: a run sends fromTerminal: true unless it says
-// ifLastRun or fromTerminal itself. (The rule that one of those is needed is tested on the service itself.)
 // What a run keeps of its answer, on the invite-run row and in its record: counts, not addresses
 export const kept = (answer) => ({ ...answer, invited: answer.invited.length, skipped: answer.skipped.length, failed: answer.failed.length });
 
+// The service as a terminal would use it: a run sends fromTerminal: true unless it says
+// ifLastRun or fromTerminal itself. (The rule that one of those is needed is tested on the service itself.)
 export function asTerminal(service) {
     return { ...service, inviteNext: (args = {}) => service.inviteNext("ifLastRun" in args || "fromTerminal" in args ? args : { ...args, fromTerminal: true }) };
 }
