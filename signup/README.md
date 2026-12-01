@@ -124,8 +124,8 @@ done
 The admin console starts "invite the next N" (digitalcredentials/lcw-admin-back-end#5). How it calls `lcw-welcome-invite`:
 
 1. Read the `invite-run` row in the counters table (`CountersTableName` output; key `{"key": {"S": "invite-run"}}`, a consistent read). A run is going while its `lockedUntil` is later than now: don't start one then.
-2. Invoke it in the background (`InvocationType: Event`) with `{ "count": N, "startedBy": "<the admin's email>", "ifLastRun": "<the row's runId>" }`, or `"ifLastRun": null` if there's no row. Never retry the invoke.
-3. Read the row again until its `runId` is no longer the `ifLastRun` sent: only then is it this start's run. If it hasn't changed after about 90 seconds, the start didn't go (another run started first, the start was dropped, or the payload was refused; the log says which), so say so rather than showing the old run's result. The row then holds: `runId`, `startedAt`, `startedBy`, `count`, and once it's done, `finishedAt` and `result` (the run's answer, as JSON: `invited`, `skipped`, `failed`, `capReached`, `stoppedEarly`, `stoppedOnFailures`, or `error`). A row whose `lockedUntil` has passed, with no `finishedAt`, is a run that was cut off (a timeout or a crash); its lock has lapsed.
+2. Invoke it in the background (`InvocationType: Event`) with `{ "count": N, "runId": "<a new UUID>", "startedBy": "<the admin's email>", "ifLastRun": "<the row's runId>" }`, or `"ifLastRun": null` if there's no row. `ifLastRun` is required (a run without it, or `fromTerminal: true`, is refused). Never retry the invoke.
+3. Read the row again until its `runId` is the one sent: only then is it this start's run. If it isn't after about 90 seconds, the start didn't go (another run started first, the start was dropped, or the payload was refused; the log says which), so say so rather than showing another run's result as this one's. The row then holds: `runId`, `startedAt`, `startedBy`, `count`, and once it's done, `finishedAt` and `result` (the run's answer, as JSON: `invited`, `skipped`, `failed`, `capReached`, `stoppedEarly`, `stoppedOnFailures`, or `error`). A row whose `lockedUntil` has passed, with no `finishedAt`, is a run that was cut off (a timeout or a crash); its lock has lapsed.
 
 `ifLastRun` is what keeps two admins clicking at once to N people, not 2N. Lambda runs one at a time and holds a second background start back until the first has finished (up to a minute; after that it's dropped). Without `ifLastRun`, that held-back start would then find the lock free and invite another N. With it, it sees another run has started since its admin looked, and refuses. A refused background start leaves no trace except a log line; the row still shows the run that went.
 
@@ -135,5 +135,5 @@ From a terminal, with AWS access (the fallback; RUNBOOK.md):
 AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-welcome-invite --cli-binary-format raw-in-base64-out \
   --payload '{"count": 25, "dryRun": true}' /dev/stdout   # who would be invited; sends nothing
 AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-welcome-invite --cli-binary-format raw-in-base64-out \
-  --payload '{"count": 25, "startedBy": "you@example.org"}' /dev/stdout   # invites them
+  --payload '{"count": 25, "startedBy": "you@example.org", "fromTerminal": true}' /dev/stdout   # invites them
 ```

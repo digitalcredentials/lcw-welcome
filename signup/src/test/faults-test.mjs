@@ -7,7 +7,7 @@
 // (Two requests at once are tested in service-test.mjs and dynamodb-test.mjs.)
 //   cd signup/src && npm test
 import { makeService } from "../service.mjs";
-import { memoryStore, fakeMinter, fakeMailer, quietLog, manualClock, checker } from "./helpers.mjs";
+import { memoryStore, fakeMinter, fakeMailer, quietLog, manualClock, checker, asTerminal } from "./helpers.mjs";
 
 const { check, done } = checker();
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
@@ -114,7 +114,7 @@ for (const scenario of scenarios) {
         for (let at = 1; ; at++) {
             const base = memoryStore(), mintCode = fakeMinter(), sendEmail = fakeMailer(), log = quietLog(), clock = manualClock();
             const config = { dailyEmailCap: 100, ipHourlyLimit: 100, resendGapMinutes: 60, resendDailyCap: 100, maxResends: 100, maxFailures: 3, maxBatch: 100, ...scenario.config };
-            const make = (store) => ({ store, mintCode, sendEmail, log, clock, service: makeService({ store, mintCode, sendEmail, config, log, clock }) });
+            const make = (store) => ({ store, mintCode, sendEmail, log, clock, service: asTerminal(makeService({ store, mintCode, sendEmail, config, log, clock, wait: async () => {} })) });
             // Set up with nothing failing, then fail call number `at` of what's being tested
             if (scenario.prepare) await scenario.prepare(make(base));
             const store = faulty(base, at, mode);

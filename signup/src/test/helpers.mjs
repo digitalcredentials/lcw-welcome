@@ -74,6 +74,7 @@ export function memoryStore() {
         async startRun({ runId, startedAt, startedBy, count, lockedUntil, ifLastRun }) {
             if (run?.lockedUntil && !(run.lockedUntil < startedAt)) return false;
             if (ifLastRun !== undefined && (run?.runId ?? null) !== ifLastRun) return false;
+            if (run?.runId === runId) return false;
             run = { key: "invite-run", runId, startedAt, count, lockedUntil, ...(startedBy && { startedBy }) };
             return true;
         },
@@ -146,4 +147,10 @@ export function checker() {
         process.exit(failures ? 1 : 0);
     };
     return { check, done };
+}
+
+// The service as a terminal would use it: a run sends fromTerminal: true unless it says
+// ifLastRun or fromTerminal itself. (The rule that one of those is needed is tested on the service itself.)
+export function asTerminal(service) {
+    return { ...service, inviteNext: (args = {}) => service.inviteNext("ifLastRun" in args || "fromTerminal" in args ? args : { ...args, fromTerminal: true }) };
 }

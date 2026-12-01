@@ -16,6 +16,7 @@
 // panel instead of sending it). The AWS credentials are made up too, so
 // nothing here can reach real AWS.
 import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, dirname } from "node:path";
@@ -196,7 +197,8 @@ async function consoleCheck(who) {
     return { ifLastRun: run?.runId ?? null };
 }
 function startInBackground(who, count, ifLastRun) {
-    const event = { count, startedBy: who, ifLastRun };
+    // Its own runId, so it can tell its run from another's on the row
+    const event = { count, runId: randomUUID(), startedBy: who, ifLastRun };
     note(`${who}: started in the background: ${JSON.stringify(event)}`);
     // Not awaited: like InvocationType "Event", the console gets no answer. The panel shows what the run answered, for checking.
     return inviteHandler(event, { getRemainingTimeInMillis: () => 900_000 })
@@ -227,7 +229,7 @@ async function control(req, res, path) {
     if (req.method === "POST") {
         const form = new URLSearchParams(await readBody(req));
         if (path === "/_smoke/invite") {
-            const event = { count: Number(form.get("count")), ...(form.get("dryRun") === "1" && { dryRun: true }) };
+            const event = { count: Number(form.get("count")), ...(form.get("dryRun") === "1" ? { dryRun: true } : { fromTerminal: true }) };
             try {
                 state.lastInvite = { event, result: await inviteHandler(event, { getRemainingTimeInMillis: () => 900_000 }) };
             } catch (error) {

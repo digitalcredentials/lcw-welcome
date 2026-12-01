@@ -48,7 +48,7 @@ The result says how many were invited and how many failed. "Stopped at the daily
 AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-welcome-invite --cli-binary-format raw-in-base64-out \
   --payload '{"count": 25, "dryRun": true}' /dev/stdout
 AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-welcome-invite --cli-binary-format raw-in-base64-out \
-  --payload '{"count": 25, "startedBy": "you@example.org"}' /dev/stdout
+  --payload '{"count": 25, "startedBy": "you@example.org", "fromTerminal": true}' /dev/stdout
 ```
 
 `--cli-read-timeout 0` and `AWS_MAX_ATTEMPTS=1` matter: without them, the AWS CLI gives up waiting after 60 seconds and tries again while the first run is still going. That try is refused (`TooManyRequestsException`, "Rate Exceeded", or `"a run is already going"`) and invites nobody, as is anyone else's run meanwhile. A dry run while a run is going is refused only by the first of those, from a terminal. Wait for the answer before running it again. The run shows in the console like any other, with your `startedBy`.
@@ -68,10 +68,16 @@ A run holds its lock until it's done, or at most a minute past the function's 15
 Usually, wait for `lockedUntil` to pass. To free it sooner, first make sure no run is going: the log's last line for that run is "Invite the next N (count: …)" or "inviting the next group stopped", or nothing has been logged for over 15 minutes. Then, with the row's `runId`:
 
 ```bash
+cat > free-run.json <<EOF
+{":id": {"S": "<runId>"}, ":now": {"S": "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)"}, ":r": {"S": "{\"error\": \"freed by hand\"}"}}
+EOF
 aws dynamodb update-item --table-name lcw-welcome-counters --key '{"key":{"S":"invite-run"}}' \
-  --update-expression "REMOVE lockedUntil" --condition-expression "runId = :id" \
-  --expression-attribute-values '{":id":{"S":"<runId>"}}'
+  --update-expression "SET finishedAt = :now, #r = :r REMOVE lockedUntil" --condition-expression "runId = :id" \
+  --expression-attribute-names '{"#r":"result"}' --expression-attribute-values file://free-run.json
+rm free-run.json
 ```
+
+The console then shows that run as done, with the result "freed by hand".
 
 Anyone the cut-off run was partway through inviting is invited by the next run, once 15 minutes have passed.
 
