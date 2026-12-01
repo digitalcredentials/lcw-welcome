@@ -491,10 +491,13 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         } catch (error) {
             failure = error;
         }
-        const answer = failure ? { runId, error: `the run stopped: ${describeError(failure)}` } : results;
+        // What's kept on the row and in the record: how many, not who, so deleting someone's sign-up
+        // removes their address everywhere (RUNBOOK.md, "Removing someone"). The answer itself has the lists.
+        const kept = failure ? { runId, error: `the run stopped: ${describeError(failure)}` }
+            : { ...results, invited: results.invited.length, skipped: results.skipped.length, failed: results.failed.length };
         // The console's own record first, so it's there before the lock frees and a newer run can replace the row
-        if (givenRunId !== undefined) await recordFinished(runId, { startedAt: run.startedAt, startedBy: run.startedBy, count }, answer);
-        await finishRun(startToken, runId, answer, lockedUntil);
+        if (givenRunId !== undefined) await recordFinished(runId, { startedAt: run.startedAt, startedBy: run.startedBy, count }, kept);
+        await finishRun(startToken, runId, kept, lockedUntil);
         if (failure) throw failure;
         return results;
     }

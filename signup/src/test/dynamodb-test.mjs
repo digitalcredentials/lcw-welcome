@@ -9,7 +9,7 @@
 import { CreateTableCommand, DeleteTableCommand, GetItemCommand } from "@aws-sdk/client-dynamodb";
 import { dynamoStore, tableClient } from "../store.mjs";
 import { makeService } from "../service.mjs";
-import { fakeMinter, fakeMailer, quietLog, manualClock, checker, asTerminal } from "./helpers.mjs";
+import { fakeMinter, fakeMailer, quietLog, manualClock, checker, asTerminal, kept } from "./helpers.mjs";
 
 const endpoint = process.env.DYNAMODB_ENDPOINT ?? "http://localhost:8000";
 // The deployed client's settings (one try, so nothing here passes only on a retry), with
@@ -298,7 +298,7 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
         t.sendEmail.sent.length === 3 && [a, b, held].filter((r) => r.invited).length === 1 && [a, b, held].filter((r) => r.error).length === 2, { a, b, held });
     run = await t.store.getRun();
     const winnerAnswer = [a, b].find((r) => r.invited);
-    check("...and the row holds the run that went, with its answer", run.runId === winnerAnswer.runId && JSON.stringify(run.result) === JSON.stringify(winnerAnswer) && !run.lockedUntil);
+    check("...and the row holds the run that went, with its answer", run.runId === winnerAnswer.runId && JSON.stringify(run.result) === JSON.stringify(kept(winnerAnswer)) && !run.lockedUntil);
 
     // Console starts' records (invite-run#<runId>): a short run replaced by the next one can still be found
     t.clock.set("2026-12-15T17:00:00.000Z");
@@ -308,14 +308,14 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     const quickRecord = await t.store.getRunRecord("console-quick");
     check("a console run replaced on invite-run by the next one: its own record still has its answer",
         quick.invited?.length === 1 && next.invited?.length === 1 && (await t.store.getRun()).runId === "console-next" &&
-        quickRecord?.finishedAt && JSON.stringify(quickRecord.result) === JSON.stringify(quick) && quickRecord.startedBy === "a@dcc.example" && quickRecord.count === 1 && !quickRecord.refused, quickRecord);
+        quickRecord?.finishedAt && JSON.stringify(quickRecord.result) === JSON.stringify(kept(quick)) && quickRecord.startedBy === "a@dcc.example" && quickRecord.count === 1 && !quickRecord.refused, quickRecord);
     const rawRecord = (await client.send(new GetItemCommand({ TableName: t.countersTable, Key: { key: { S: "invite-run#console-quick" } } }))).Item;
     check("...kept 7 days: removeAt, which DynamoDB's TTL deletes it after", Number(rawRecord?.removeAt?.N) === Date.parse("2026-12-15T17:00:00.000Z") / 1000 + 7 * 86_400, rawRecord);
     const lateRecord = await t.store.getRunRecord("console-late");
     check("a refused console start's record says why", late.error && lateRecord?.refused === late.error && !lateRecord.finishedAt, lateRecord);
     const again = await t.service.inviteNext({ count: 1, runId: "console-next", ifLastRun: "console-next" });
     check("a repeat of a start that went is refused, and its record is still the run's answer",
-        again.error === "this run has already been started" && (await t.store.getRunRecord("console-next")).result?.invited?.length === 1 && !(await t.store.getRunRecord("console-next")).refused);
+        again.error === "this run has already been started" && (await t.store.getRunRecord("console-next")).result?.invited === 1 && !(await t.store.getRunRecord("console-next")).refused);
     check("a refusal is never recorded over a record that's there", !(await t.store.recordRunRefused("console-quick", "2026-12-15T18:00:00.000Z", "x", 1)) && (await t.store.getRunRecord("console-quick")).finishedAt);
     await t.store.recordRunFinished("console-late", { startedAt: "a", count: 1, finishedAt: "b", result: { runId: "console-late", invited: [] } }, 1);
     const wentAfterAll = await t.store.getRunRecord("console-late");
