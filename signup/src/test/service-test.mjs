@@ -301,11 +301,11 @@ for (const what of ["mintCode", "sendEmail"]) {
     const dry = await t.service.inviteNext({ count: 2, dryRun: true });
     check("a dry run still answers while a run is going, and doesn't touch the row", dry.wouldInvite.length === 2 && t.store.run.runId === "other");
     // A run cut off (by the function's timeout) never freed its lock; it holds until lockedUntil, then lapses
-    t.clock.set(t.store.run.lockedUntil);
-    check("at lockedUntil exactly, it still holds", (await t.service.inviteNext({ count: 1 })).error === "a run is already going");
+    t.clock.set(new Date(Date.parse(t.store.run.lockedUntil) - 1).toISOString());
+    check("just before lockedUntil, it still holds", (await t.service.inviteNext({ count: 1 })).error === "a run is already going");
     t.clock.advance(1);
     const after = await t.service.inviteNext({ count: 1 });
-    check("just after lockedUntil, a new run starts", after.invited?.join() === "p1@example.org", after);
+    check("at lockedUntil (no longer later than now, as the README says), a new run starts", after.invited?.join() === "p1@example.org", after);
 }
 {
     // How long the lock is held: the time the function has left (at most 15 minutes) and a minute more
@@ -381,7 +381,16 @@ for (const what of ["mintCode", "sendEmail"]) {
     let calls = 0;
     t.store.finishRun = async (...args) => { if (++calls === 1) { await real(...args); throw new Error("injected: the answer was lost"); } return false; };
     await t.service.inviteNext({ count: 1 });
-    check("a retry that finds the answer already recorded warns, and doesn't alert", calls === 2 && !t.log.lines.some((l) => l.includes("INVITE_FAILED: a run's answer")) && t.log.lines.some((l) => l.startsWith("warn") && l.includes("probably recorded")));
+    check("a retry that finds the answer already recorded (by its own earlier try) warns, and doesn't alert", calls === 2 && !t.log.lines.some((l) => l.includes("INVITE_FAILED")) && t.log.lines.some((l) => l.startsWith("warn") && l.includes("recorded by an earlier try")));
+}
+{
+    // The first try doesn't land, and the lock is freed by hand before the retry: that's alerted, not taken as recorded
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    let calls = 0;
+    t.store.finishRun = async () => { if (++calls === 1) { delete t.store.run.lockedUntil; throw new Error("injected: finishRun timed out"); } return false; };
+    await t.service.inviteNext({ count: 1 });
+    check("a retry that finds the lock freed meanwhile (no answer recorded): alerts that the lock had been freed", calls === 2 && t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run finished, but its lock had been freed")));
 }
 {
     // A run that fails partway (reading the queue) still frees its lock and records why
@@ -430,6 +439,8 @@ for (const what of ["mintCode", "sendEmail"]) {
     t.store.getRun = async () => ({ runId: "other", finishedAt: "x" });
     check("no ifLastRun, refused: \"a run is already going\", even if that run has just finished", (await t.service.inviteNext({ count: 1 })).error === "a run is already going");
     check("with ifLastRun, refused, and no run going: \"another run has started since\"", (await t.service.inviteNext({ count: 1, ifLastRun: "older" })).error?.startsWith("another run has started since"));
+    t.store.getRun = async () => ({ runId: "seen", finishedAt: "x" });
+    check("refused, then the run the caller saw (ifLastRun) finished before the row was read: \"a run is already going\"", (await t.service.inviteNext({ count: 1, ifLastRun: "seen" })).error === "a run is already going");
     t.store.getRun = async () => { throw new Error("injected"); };
     check("no ifLastRun, and the row can't be read: still \"a run is already going\"", (await t.service.inviteNext({ count: 1 })).error === "a run is already going");
     check("with ifLastRun, and the row can't be read: \"a run is already going\"", (await t.service.inviteNext({ count: 1, ifLastRun: "older" })).error === "a run is already going");

@@ -72,7 +72,7 @@ export function memoryStore() {
         get run() { return run; },
         set run(value) { run = value; },
         async startRun({ runId, startToken, startedAt, startedBy, count, lockedUntil, ifLastRun }) {
-            if (run?.lockedUntil && !(run.lockedUntil < startedAt)) return false;
+            if (run?.lockedUntil && !(run.lockedUntil <= startedAt)) return false;
             if (ifLastRun !== undefined && (run?.runId ?? null) !== ifLastRun) return false;
             if (run?.runId === runId) return false;
             run = { key: "invite-run", runId, startToken, startedAt, count, lockedUntil, ...(startedBy && { startedBy }) };

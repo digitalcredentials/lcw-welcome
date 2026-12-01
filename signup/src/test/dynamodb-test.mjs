@@ -283,7 +283,7 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     run = await t.store.getRun();
     check("...replacing the row: no startedBy (none given), no finishedAt or result left from the last run", run.runId === "z" && run.startedBy === undefined && run.finishedAt === undefined && run.result === undefined && run.count === 2, run);
     check("a start with the runId the row holds is refused (a repeat of the same start)", !(await t.store.startRun({ runId: "z", startToken: "tz2", startedAt: "2026-12-15T15:19:00.001Z", count: 1, lockedUntil: "2026-12-15T15:35:00.000Z" })));
-    check("a lock past lockedUntil (a run cut off) lapses: the next start lands", await t.store.startRun({ runId: "after", startToken: "tafter", startedAt: "2026-12-15T15:19:00.001Z", count: 1, lockedUntil: "2026-12-15T15:35:00.000Z" }));
+    check("at lockedUntil exactly (a run cut off), the lock has lapsed: the next start lands", await t.store.startRun({ runId: "after", startToken: "tafter", startedAt: "2026-12-15T15:19:00.000Z", count: 1, lockedUntil: "2026-12-15T15:35:00.000Z" }));
     const rawRow = (await client.send(new GetItemCommand({ TableName: t.countersTable, Key: { key: { S: "invite-run" } } }))).Item;
     check("the row has no removeAt, so DynamoDB's TTL never deletes it", rawRow && rawRow.removeAt === undefined);
     await t.store.finishRun("tafter", "2026-12-15T15:20:00.000Z", { runId: "after" });
@@ -332,7 +332,7 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     check("...as is null once there's been a run", noneSeen.error?.startsWith("another run has started"), noneSeen);
     check("...and fromTerminal: neither it nor ifLastRun is refused", neither.error?.startsWith("send ifLastRun"), neither);
     check("...and runId: a bad one is refused", badId.error?.startsWith("runId"), badId);
-    check("...and a start with the going run's runId is refused", repeat.error === "a run is already going", repeat);
+    check("...and a start with the going run's runId is refused as a repeat", repeat.error === "this run has already been started", repeat);
     check("while a run is going: \"a run is already going\", and the row is still that run's", going.error === "a run is already going" && (await store.getRun()).startedBy === "other@dcc.example", going);
 }
 
