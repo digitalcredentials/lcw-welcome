@@ -297,7 +297,8 @@ export function dynamoStore({
 
         // Records a run's answer and frees the lock, only if the row is still this
         // start's (its startToken) and still locked; false otherwise (another start's
-        // row, a lock freed by hand or lapsed, or an answer already recorded)
+        // row, a lock freed by hand, or an answer already recorded). A lapsed lock no newer run has
+        // taken is still finished: it lapses only after the function's timeout, so no run is then going.
         async finishRun(startToken, finishedAt, result) {
             const done = await conditional(client, new UpdateItemCommand({
                 TableName: countersTable,

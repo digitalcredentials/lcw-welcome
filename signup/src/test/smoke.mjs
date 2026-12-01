@@ -208,17 +208,27 @@ function startInBackground(who, count, ifLastRun) {
 }
 
 // What the console shows, found as README.md's "Inviting the next group" says: its own record, or
-// the row holding its runId, read every second for up to 90 seconds
+// the row holding its runId, read every second for up to 90 seconds. A reset stops it (resets counts them).
+let resets = 0;
 async function watch(who, runId) {
+    const since = resets;
     let going = false;
     for (let i = 0; i < 90; i++) {
-        const [record, row] = [await inviteRun(`invite-run#${runId}`), await inviteRun()];
+        let record, row;
+        try {
+            [record, row] = [await inviteRun(`invite-run#${runId}`), await inviteRun()];
+        } catch {
+            if (resets !== since) return;   // the tables were reset under it
+            await new Promise((r) => setTimeout(r, 1000));
+            continue;
+        }
+        if (resets !== since) return;
         if (record?.finishedAt) return note(`${who}: the console shows: done, ${(() => { const r = JSON.parse(record.result); return r.error ?? `${r.invited.length} invited`; })()}`);
         if (record?.refused) return note(`${who}: the console shows: didn't start: ${record.refused}`);
         if (row?.runId === runId && !going) { going = true; note(`${who}: the console shows: going`); }
         await new Promise((r) => setTimeout(r, 1000));
     }
-    if (!going) note(`${who}: the console shows: didn't start (no trace after 90 seconds)`);
+    if (!going && resets === since) note(`${who}: the console shows: didn't start (no trace after 90 seconds)`);
 }
 
 async function control(req, res, path) {
@@ -275,6 +285,7 @@ async function control(req, res, path) {
         if (path === "/_smoke/mint") state.mintFails = !state.mintFails;
         if (path === "/_smoke/api") state.apiDown = !state.apiDown;
         if (path === "/_smoke/reset") {
+            resets++;
             await freshTables();
             Object.assign(state, { outbox: [], log: [], codesMade: 0, mintFails: false, mintSlow: false, apiDown: false, lastInvite: null, console: [] });
         }

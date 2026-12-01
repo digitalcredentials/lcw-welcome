@@ -546,6 +546,31 @@ for (const what of ["mintCode", "sendEmail"]) {
         t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run (runId r2) finished, but its record wasn't kept")), t.log.lines);
 }
 {
+    // A repeat of a console start (Lambda delivered it twice) while its run is still going: no "refused" record,
+    // or the console would show a run that's going as not started
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    t.store.run = { key: "invite-run", runId: "c-going", startToken: "t", startedAt: "2026-12-15T14:59:00.000Z", count: 1, lockedUntil: "2026-12-15T15:15:00.000Z" };
+    const repeat = await t.service.inviteNext({ count: 1, ifLastRun: "older", runId: "c-going" });
+    check("a repeat while its run is going: refused as a repeat, and no record kept", repeat.error === "this run has already been started" && !t.store.records.has("c-going"), { repeat, record: t.store.records.get("c-going") });
+    // Refused, and the row can't be read: why (or whether it's a repeat) can't be told, so no record either
+    t.store.getRun = async () => { throw new Error("injected"); };
+    const unread = await t.service.inviteNext({ count: 1, ifLastRun: "older", runId: "c-unread" });
+    check("refused, and the row can't be read: no record kept (the console says it didn't start)", unread.error && !t.store.records.has("c-unread"));
+}
+{
+    // A retry at recording the answer is refused, and the row can't be read to see if an earlier try landed
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    const real = t.store.finishRun;
+    let calls = 0;
+    t.store.finishRun = async (...args) => { if (++calls === 1) { await real(...args); throw new Error("injected: the answer was lost"); } return false; };
+    t.store.getRun = async () => { throw new Error("injected: getRun failed"); };
+    await t.service.inviteNext({ count: 1 });
+    check("...and the row can't be read: alerted that it can't be told, not that the lock was freed",
+        t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run (runId ") && l.includes("can't be told whether its answer was recorded")) && !t.log.lines.some((l) => l.includes("lock had been freed")), t.log.lines);
+}
+{
     // Keeping a refusal's record fails: only a warning (the console then says it didn't start, which is true)
     const t = setup({ autoInviteLimit: 0 });
     await t.signUp(person(1));
