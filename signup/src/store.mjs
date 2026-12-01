@@ -34,8 +34,9 @@
 //                          the table could work an IPv4 address out from it)
 // and one row that isn't a counter:
 //   invite-run             the "invite the next N" run going now, or the last one:
-//                          runId, startedAt, startedBy (if given), count, and
-//                          lockedUntil while it's going (its lock); once it's done,
+//                          runId, startedAt, startedBy (if given), count, startToken
+//                          (this start's own, so only it can finish or free the
+//                          row), and lockedUntil while it's going (its lock); once it's done,
 //                          finishedAt and result (its answer, as JSON). A run is
 //                          going while lockedUntil is later than now. One whose
 //                          lockedUntil has passed, with no finishedAt, was cut off
@@ -270,18 +271,18 @@ export function dynamoStore({
         // that one, so a start the caller asked for after seeing that run can't
         // follow another run that started since. Never with the runId the row
         // already holds. False when refused.
-        async startRun({ runId, startedAt, startedBy, count, lockedUntil, ifLastRun }) {
+        async startRun({ runId, startToken, startedAt, startedBy, count, lockedUntil, ifLastRun }) {
             const done = await conditional(client, new UpdateItemCommand({
                 TableName: countersTable,
                 Key: { key: S("invite-run") },
-                UpdateExpression: "SET runId = :runId, startedAt = :startedAt, #count = :count, lockedUntil = :lockedUntil" +
+                UpdateExpression: "SET runId = :runId, startToken = :startToken, startedAt = :startedAt, #count = :count, lockedUntil = :lockedUntil" +
                     (startedBy ? ", startedBy = :startedBy" : "") + " REMOVE finishedAt, #result" + (startedBy ? "" : ", startedBy"),
                 // Never twice with the same runId: a repeat of the same start (Lambda can deliver an event twice)
                 ConditionExpression: "(attribute_not_exists(lockedUntil) OR lockedUntil < :startedAt) AND (attribute_not_exists(runId) OR runId <> :runId)" +
                     (ifLastRun === undefined ? "" : ifLastRun === null ? " AND attribute_not_exists(runId)" : " AND runId = :ifLastRun"),
                 ExpressionAttributeNames: { "#count": "count", "#result": "result" },
                 ExpressionAttributeValues: {
-                    ":runId": S(runId), ":startedAt": S(startedAt), ":count": N(count), ":lockedUntil": S(lockedUntil),
+                    ":runId": S(runId), ":startToken": S(startToken), ":startedAt": S(startedAt), ":count": N(count), ":lockedUntil": S(lockedUntil),
                     ...(startedBy && { ":startedBy": S(startedBy) }),
                     ...(typeof ifLastRun === "string" && { ":ifLastRun": S(ifLastRun) })
                 }
@@ -289,15 +290,17 @@ export function dynamoStore({
             return done !== false;
         },
 
-        // Records a run's answer and frees the lock; false if the row is now another run's
-        async finishRun(runId, finishedAt, result) {
+        // Records a run's answer and frees the lock, only if the row is still this
+        // start's (its startToken) and still locked; false otherwise (another start's
+        // row, a lock freed by hand or lapsed, or an answer already recorded)
+        async finishRun(startToken, finishedAt, result) {
             const done = await conditional(client, new UpdateItemCommand({
                 TableName: countersTable,
                 Key: { key: S("invite-run") },
                 UpdateExpression: "SET finishedAt = :finishedAt, #result = :result REMOVE lockedUntil",
-                ConditionExpression: "runId = :runId",
+                ConditionExpression: "startToken = :startToken AND attribute_exists(lockedUntil)",
                 ExpressionAttributeNames: { "#result": "result" },
-                ExpressionAttributeValues: { ":runId": S(runId), ":finishedAt": S(finishedAt), ":result": S(JSON.stringify(result)) }
+                ExpressionAttributeValues: { ":startToken": S(startToken), ":finishedAt": S(finishedAt), ":result": S(JSON.stringify(result)) }
             }));
             return done !== false;
         },
