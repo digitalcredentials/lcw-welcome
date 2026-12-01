@@ -1,14 +1,30 @@
 // "Invite the next N": invites the next N people in the queue, in sign-up
-// order. Not on the public API. The admin console (lcw-admin-back-end) calls
+// order. Not on the public API. The admin console (lcw-admin-back-end) starts
 // it with lambda:InvokeFunction, so only people signed in there can run it.
-//   { "count": 25, "dryRun": true }  -> { dryRun, wouldInvite: [{ email, name, organization, signedUpAt }] }
-//   { "count": 25 }                  -> { invited: [emails], skipped, failed, capReached, stoppedEarly, stoppedOnFailures }
-//   a count that isn't a whole number from 1 to MAX_BATCH -> { error }, with nothing invited.
+//   { "count": 25, "dryRun": true }
+//       -> { dryRun, wouldInvite: [{ email, name, organization, signedUpAt }] }
+//   { "count": 25, "startedBy": "admin@example.org", "ifLastRun": "<runId>" or null }
+//       -> { runId, invited: [emails], skipped, failed, capReached, stoppedEarly, stoppedOnFailures }
+//   startedBy (whoever started it) and ifLastRun are optional. Anything not as above -> { error },
+//   with nothing invited. While another run is going -> { error: "a run is already going" }.
 //   The caller must check for error: it's an answer, not a failed invocation, so it doesn't alarm.
-//   The caller must wait for the answer (a run can take minutes) and never retry
-//   the invoke. Only one run can go at a time (ReservedConcurrentExecutions: 1 in
-//   template.yaml): a second invoke while one is going is refused, since a second
-//   run would list the queue as it is then and carry on past the first run's N.
+//
+// How the admin console starts it: in the background (InvocationType "Event"),
+// since a run can take up to 15 minutes. It first reads the counters table's
+// invite-run row (store.mjs) and doesn't start a run while one is going. Then
+// it sends ifLastRun: that row's runId, or null if there's no row. A run
+// refuses if another has started since that row was read, so two admins
+// clicking at once invite N people, not 2N, even if Lambda holds the second
+// start back until the first run has finished (ReservedConcurrentExecutions: 1).
+// A background run's answer goes nowhere, so the console reads it from the
+// invite-run row, with when it started and finished and startedBy.
+//
+// Run from a terminal instead (RUNBOOK.md), it answers when done. Leaving
+// out ifLastRun skips that check; one run at a time still holds.
+//
+// No invoke is ever retried, by Lambda (template.yaml's EventInvokeConfig) or
+// by the caller: a retry is a second run, which invites another N.
+//
 // "Invite the next N" can invite a few fewer than N, if someone in the queue was
 // invited a moment before (the queue's index lags a little; they're counted as
 // skipped), or signed up seconds ago. It doesn't top up from further down the
@@ -33,6 +49,8 @@ export const handler = async (event, context) => {
         result = await service.inviteNext({
             count: event?.count,
             dryRun: event?.dryRun,
+            startedBy: event?.startedBy,
+            ifLastRun: event?.ifLastRun,
             timeLeft: () => context?.getRemainingTimeInMillis?.() ?? Infinity
         });
     } catch (error) {

@@ -29,6 +29,8 @@ function faulty(store, at, mode) {
             return result;
         };
     }
+    // The invite-run row, as the store holds it
+    Object.defineProperty(wrapped, "run", { get: () => store.run });
     wrapped.off = () => { at = -1; };
     wrapped.made = () => n;
     return wrapped;
@@ -68,8 +70,9 @@ const scenarios = [
         // The admin runs it again; anyone stuck is picked up once 15 minutes have passed
         recover: async (t) => { t.clock.advance(16 * MINUTE); await t.service.inviteNext({ count: 3 }); },
         expect: Object.fromEntries([1, 2, 3].map((i) => [`p${i}@example.org`, { status: "invited", autoInvite: 0 }])),
-        // Only reading the queue may make the whole run fail; after that, it reports who failed instead
-        mayThrow: (failed) => failed === "listQueued"
+        // Only taking the run's lock or reading the queue may make the whole run fail; after that, it reports who failed instead
+        mayThrow: (failed) => failed === "startRun" || failed === "listQueued",
+        run: true
     }
 ];
 
@@ -98,6 +101,8 @@ function problems(t, scenario, emailsBefore, threw) {
         if (resends < 1) found.push("no re-send went, even after trying again");
         if ((t.store.counters.get(`resends#${day}`) ?? 0) < resends) found.push("more re-sends went than today's re-send count says");
     }
+    // The run's lock is never left held, and the last run's answer is recorded
+    if (scenario.run && (t.store.run?.lockedUntil || !t.store.run?.result || t.store.run.result.error)) found.push(`the last run was left ${JSON.stringify(t.store.run)}`);
     if (threw && !(scenario.mayThrow?.(t.store.failed) ?? true)) found.push(`it threw (${threw}) instead of carrying on`);
     return found;
 }

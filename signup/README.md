@@ -6,7 +6,8 @@ The back end for the welcome page's early-access form (#3, #4). It keeps the sig
 
 - **The form** posts `{ name, email, organization, website }` to `POST /signup`. `website` is the honeypot: a field people never see, so only a bot fills it in.
 - **The first 100 sign-ups** (`AutoInviteLimit`) are invited straight away. The 100 counts people, not accounts made. If one of their invites fails, they keep their place among the 100 and stay first in the queue. They're invited when they sign up again, or by the next "invite the next N", whichever comes first, so later sign-ups can't overtake them.
-- **Everyone after that is queued.** "Invite the next N" (`lcw-welcome-invite`) invites the next N in sign-up order. The admin console runs it; there's no public route to it.
+- **Everyone after that is queued.** "Invite the next N" (`lcw-welcome-invite`) invites the next N in sign-up order. The admin console starts it; there's no public route to it.
+- **One run of "invite the next N" at a time.** A run takes a lock (the `invite-run` row in the counters table) and frees it when done; a second run meanwhile answers "a run is already going" and invites nobody. The same row keeps the last run: when it started and finished, who started it (`startedBy`), and its answer, so the admin console can show it. Lambda never retries a run, as each retry would invite another N. See "Inviting the next group" below.
 - **Each invite** asks lcw-back-end's `POST /registration-codes` for a code, then emails the link it answers from `support@lcw.app`. The link opens the wallet's register page with the code filled in. A code is used up when an account made with it is confirmed, and works for 90 days (lcw-back-end's settings).
 - **Signing up again with the same email** re-sends the same code, at most once an hour and 3 times in all (`MaxResends`). A new code is never made, even after the old one expires: that would let one address set up a second wallet. Once the code has expired, signing up again sends nothing; they email support for a new one, as the wallet's register page already says. (A code made on a try that never finished, and expired before the invite went, is replaced.)
 - **The invite email holds nothing typed into the form**, not even the name. Anyone can sign up any address, so anything typed there would let a stranger send their own words from support@lcw.app.
@@ -75,7 +76,7 @@ The page's side is tested with the rest of the page (`npm test` at the top of th
 `npm run smoke` (in `signup/src`, with Docker running) runs the page and the real `signup.mjs` and `invite.mjs` handlers on your computer, with DynamoDB Local in Docker. Parameter Store, `POST /registration-codes` and SES are stood in for on `127.0.0.1:4601`, with made-up credentials, so nothing can reach real AWS and no email is sent.
 
 - **The page:** http://localhost:4600. Sign up as you would.
-- **The control panel:** http://localhost:4600/_smoke. It shows the table, every email SES was asked to send (open one to see it as it would arrive), and the log, with the lines that alert the team in red. Its buttons run "invite the next N" (and its dry run), make code-making fail, take the sign-up API down, and reset everything.
+- **The control panel:** http://localhost:4600/_smoke. It shows the table, every email SES was asked to send (open one to see it as it would arrive), and the log, with the lines that alert the team in red. Its buttons run "invite the next N" (and its dry run) as the terminal does, start it in the background as the admin console will, make code-making slow or fail, take the sign-up API down, and reset everything. It also shows the `invite-run` row: the run going now, or the last one.
 
 Its settings are small, so each rule shows up within a few sign-ups: 2 invited straight away, 6 invite emails a day, 8 sign-ups an hour from one network, a re-send after 1 minute, 4 re-sends a day, and 2 re-sends per address. Each can be changed, for example `AUTO_INVITE_LIMIT=5 npm run smoke`. The stand-in SES refuses any address starting `refused` (`refused1@example.org`, say), to show an address being set aside as `failed` after 3 tries. Ctrl+C stops it and removes its Docker container.
 
@@ -120,11 +121,19 @@ done
 
 ## Inviting the next group
 
-The admin console's button will call `lcw-welcome-invite` (not built yet). Until then, someone with AWS access can run it:
+The admin console starts "invite the next N" (digitalcredentials/lcw-admin-back-end#5). How it calls `lcw-welcome-invite`:
+
+1. Read the `invite-run` row in the counters table (`CountersTableName` output; key `{"key": {"S": "invite-run"}}`, a consistent read). A run is going while its `lockedUntil` is later than now: don't start one then.
+2. Invoke it in the background (`InvocationType: Event`) with `{ "count": N, "startedBy": "<the admin's email>", "ifLastRun": "<the row's runId>" }`, or `"ifLastRun": null` if there's no row. Never retry the invoke.
+3. Read the row again for the result: `runId`, `startedAt`, `startedBy`, `count`, and once it's done, `finishedAt` and `result` (the run's answer, as JSON: `invited`, `skipped`, `failed`, `capReached`, `stoppedEarly`, `stoppedOnFailures`, or `error`). A row with neither `lockedUntil` nor `finishedAt` is a run that was cut off (a timeout or a crash), whose lock has lapsed.
+
+`ifLastRun` is what keeps two admins clicking at once to N people, not 2N. Lambda runs one at a time and holds a second background start back until the first has finished (up to a minute; after that it's dropped). Without `ifLastRun`, that held-back start would then find the lock free and invite another N. With it, it sees another run has started since its admin looked, and refuses. A refused background start leaves no trace except a log line; the row still shows the run that went.
+
+From a terminal, with AWS access (the fallback; RUNBOOK.md):
 
 ```bash
 AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-welcome-invite --cli-binary-format raw-in-base64-out \
   --payload '{"count": 25, "dryRun": true}' /dev/stdout   # who would be invited; sends nothing
 AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-welcome-invite --cli-binary-format raw-in-base64-out \
-  --payload '{"count": 25}' /dev/stdout                   # invites them
+  --payload '{"count": 25, "startedBy": "you@example.org"}' /dev/stdout   # invites them
 ```

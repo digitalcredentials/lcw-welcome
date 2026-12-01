@@ -10,7 +10,7 @@ const HOUR = 3_600_000;
 function setup(overrides = {}) {
     const store = memoryStore(), mintCode = fakeMinter(), sendEmail = fakeMailer(), log = quietLog(), clock = manualClock();
     const config = { autoInviteLimit: 3, dailyEmailCap: 100, ipHourlyLimit: 100, resendGapMinutes: 60, resendDailyCap: 100, maxResends: 100, maxFailures: 3, maxBatch: 100, ...overrides };
-    const service = makeService({ store, mintCode, sendEmail, config, log, clock });
+    const service = makeService({ store, mintCode, sendEmail, config, log, clock, wait: async () => {} });
     let n = 0;
     // Signs someone up a millisecond after the last, from their own IP address unless told otherwise
     const signUp = (input, ip = `10.0.0.${++n}`) => { clock.advance(1); return service.signUp(input, ip); };
@@ -238,7 +238,7 @@ for (const what of ["mintCode", "sendEmail"]) {
 {
     const t = setup({ autoInviteLimit: 0 });
     for (let i = 1; i <= 3; i++) await t.signUp(person(i));
-    let left = 40_000;
+    let left = 46_000;   // the run reads it once for its lock, then before each invite and each step
     const answer = await t.service.inviteNext({ count: 3, timeLeft: () => (left -= 6_000) });
     check("when time runs short, it stops early, says so, and the rest stay queued",
         answer.stoppedEarly === true && answer.invited.length === 1 && t.store.signups.get("p3@example.org").status === "queued");
@@ -251,13 +251,143 @@ for (const what of ["mintCode", "sendEmail"]) {
     check("...and the rest stay queued, in order", t.store.signups.get("p3@example.org").status === "queued" && t.store.signups.get("p4@example.org").status === "queued");
 }
 {
-    // Two people pressing the button at once: the second finds the rows already claimed
+    // A run and a sign-up's own invite at once: the run finds the row already claimed
     const t = setup({ autoInviteLimit: 0 });
     for (let i = 1; i <= 2; i++) await t.signUp(person(i));
     const listed = await t.store.listQueued(2);
-    t.store.listQueued = async () => listed;   // both runs see the same two rows
-    const [a, b] = await Promise.all([t.service.inviteNext({ count: 2 }), t.service.inviteNext({ count: 2 })]);
-    check("two runs at once invite each person once", t.sendEmail.sent.length === 2 && a.invited.length + b.invited.length === 2 && a.skipped.length + b.skipped.length === 2);
+    t.store.listQueued = async () => listed;   // the run sees both rows, as the queue's index can lag
+    const [answer] = await Promise.all([t.service.inviteNext({ count: 2 }), t.service.inviteOne("p1@example.org")]);
+    check("a run and a sign-up's invite at once invite each person once", t.sendEmail.sent.length === 2 && answer.invited.join() === "p2@example.org" && answer.skipped.join() === "p1@example.org", answer);
+}
+
+// --- One run of "invite the next N" at a time, and what it keeps (lcw-welcome#15)
+{
+    // Two admins start "invite the next 2" at once: one runs, the other is refused
+    const t = setup({ autoInviteLimit: 0 });
+    for (let i = 1; i <= 5; i++) await t.signUp(person(i));
+    const [a, b] = await Promise.all([t.service.inviteNext({ count: 2, startedBy: "a@dcc.example" }), t.service.inviteNext({ count: 2, startedBy: "b@dcc.example" })]);
+    const refused = [a, b].filter((r) => r.error === "a run is already going");
+    check("two runs at once: one is refused with \"a run is already going\"", refused.length === 1, { a, b });
+    check("...so 2 people are invited in all, not 4", t.sendEmail.sent.length === 2 && [a, b].flatMap((r) => r.invited ?? []).join() === "p1@example.org,p2@example.org");
+    check("...and the refused one changed nothing on the run's row: it's the first run's", t.store.run.startedBy === "a@dcc.example" && t.store.run.runId === a.runId);
+}
+{
+    const t = setup({ autoInviteLimit: 0 });
+    for (let i = 1; i <= 3; i++) await t.signUp(person(i));
+    check("before any run, there's no run row", (await t.store.getRun()) === null);
+    const startedAt = t.clock().toISOString();
+    const answer = await t.service.inviteNext({ count: 2, startedBy: "  admin@dcc.example " });
+    const run = await t.store.getRun();
+    check("a run's answer carries its runId", typeof answer.runId === "string" && answer.runId.length > 10);
+    check("the run is kept: runId, when it started and finished, who started it (trimmed), and the count", run.runId === answer.runId && run.startedAt === startedAt && run.finishedAt === startedAt && run.startedBy === "admin@dcc.example" && run.count === 2, run);
+    check("...with its whole answer", JSON.stringify(run.result) === JSON.stringify(answer), run.result);
+    check("...and its lock freed", !("lockedUntil" in run));
+    t.clock.advance(60_000);
+    const next = await t.service.inviteNext({ count: 2 });
+    const second = await t.store.getRun();
+    check("the next run starts once the last has finished, and replaces the row", next.invited.join() === "p3@example.org" && second.runId === next.runId && second.result.invited.join() === "p3@example.org");
+    check("...without the last run's startedBy, as this one gave none", !("startedBy" in second));
+}
+{
+    // While a run holds the lock (one going in another function, say)
+    const t = setup({ autoInviteLimit: 0 });
+    for (let i = 1; i <= 2; i++) await t.signUp(person(i));
+    const now = t.clock().getTime();
+    t.store.run = { key: "invite-run", runId: "other", startedAt: new Date(now - 60_000).toISOString(), count: 5, lockedUntil: new Date(now + 60_000).toISOString() };
+    const answer = await t.service.inviteNext({ count: 2, startedBy: "admin@dcc.example" });
+    check("while another run holds the lock: \"a run is already going\", and nobody is invited", answer.error === "a run is already going" && t.sendEmail.sent.length === 0 && t.store.signups.get("p1@example.org").status === "queued");
+    check("...the other run's row is untouched", t.store.run.runId === "other" && !t.store.run.startedBy);
+    check("...and it's logged, without the address", t.log.lines.some((l) => l.includes("didn't start: another run is going")) && !t.log.lines.some((l) => l.includes("admin@dcc.example")));
+    const dry = await t.service.inviteNext({ count: 2, dryRun: true });
+    check("a dry run still answers while a run is going, and doesn't touch the row", dry.wouldInvite.length === 2 && t.store.run.runId === "other");
+    // A run cut off (by the function's timeout) never freed its lock; it holds until lockedUntil, then lapses
+    t.clock.set(t.store.run.lockedUntil);
+    check("at lockedUntil exactly, it still holds", (await t.service.inviteNext({ count: 1 })).error === "a run is already going");
+    t.clock.advance(1);
+    const after = await t.service.inviteNext({ count: 1 });
+    check("just after lockedUntil, a new run starts", after.invited?.join() === "p1@example.org", after);
+}
+{
+    // How long the lock is held: the time the function has left (at most 15 minutes) and a minute more
+    const lockFor = async (timeLeft) => {
+        const t = setup({ autoInviteLimit: 0 });
+        let held;
+        const real = t.store.startRun;
+        t.store.startRun = async (run) => { held = Date.parse(run.lockedUntil) - Date.parse(run.startedAt); return real(run); };
+        await t.service.inviteNext({ count: 1, ...(timeLeft !== undefined && { timeLeft: () => timeLeft }) });
+        return held / 60_000;
+    };
+    check("the lock holds 16 minutes with 15 left, 6 with 5 left, and 16 with no limit known", (await lockFor(900_000)) === 16 && (await lockFor(300_000)) === 6 && (await lockFor()) === 16);
+}
+{
+    // ifLastRun: the admin console sends the runId of the last run it saw (null if none),
+    // so a start held back by Lambda until another run has finished can't run after it
+    const t = setup({ autoInviteLimit: 0 });
+    for (let i = 1; i <= 6; i++) await t.signUp(person(i));
+    const seen = (await t.store.getRun())?.runId ?? null;   // both admins' consoles read the row: no run yet
+    const first = await t.service.inviteNext({ count: 2, startedBy: "a@dcc.example", ifLastRun: seen });
+    t.clock.advance(5_000);
+    const held = await t.service.inviteNext({ count: 2, startedBy: "b@dcc.example", ifLastRun: seen });
+    check("ifLastRun null, with no run yet: it runs", first.invited.join() === "p1@example.org,p2@example.org");
+    check("a second start that saw the same (no run), arriving after the first finished: refused, nobody invited", held.error?.startsWith("another run has started since you last looked") && t.sendEmail.sent.length === 2, held);
+    check("...and the row is still the first run's", t.store.run.runId === first.runId && t.store.run.startedBy === "a@dcc.example");
+    const third = await t.service.inviteNext({ count: 2, ifLastRun: first.runId });
+    check("ifLastRun naming the last run: it runs", third.invited.join() === "p3@example.org,p4@example.org");
+    const stale = await t.service.inviteNext({ count: 2, ifLastRun: first.runId });
+    check("ifLastRun naming an older run: refused", stale.error?.startsWith("another run has started") && t.sendEmail.sent.length === 4);
+    const noCheck = await t.service.inviteNext({ count: 2 });
+    check("no ifLastRun (from a terminal): runs with no check", noCheck.invited.join() === "p5@example.org,p6@example.org");
+}
+{
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    const bad = [
+        ["startedBy", 42], ["startedBy", ""], ["startedBy", "   "], ["startedBy", null], ["startedBy", "x".repeat(255)],
+        ["ifLastRun", 7], ["ifLastRun", ""], ["ifLastRun", {}], ["ifLastRun", "x".repeat(101)]
+    ];
+    for (const [field, value] of bad) {
+        const answer = await t.service.inviteNext({ count: 1, [field]: value });
+        check(`${field} ${JSON.stringify(value).slice(0, 20)} is refused: nothing invited, no run recorded`, typeof answer.error === "string" && answer.error.startsWith(field) && t.sendEmail.sent.length === 0 && t.store.run === null, answer);
+    }
+    check("a long but valid startedBy (254) is taken", (await t.service.inviteNext({ count: 1, startedBy: `${"x".repeat(242)}@example.org` })).invited?.length === 1);
+}
+{
+    // A run that fails partway (reading the queue) still frees its lock and records why
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    t.store.listQueued = async () => { throw new Error("injected: the queue couldn't be read, for p9@example.org"); };
+    let threw = null;
+    try { await t.service.inviteNext({ count: 1 }); } catch (error) { threw = error.message; }
+    check("a run whose queue can't be read throws (so the function fails and alarms)", threw?.includes("couldn't be read"));
+    check("...frees its lock, and records the error, with any address taken out", !t.store.run.lockedUntil && t.store.run.result.error.includes("couldn't be read") && !JSON.stringify(t.store.run).includes("p9@"), t.store.run);
+}
+{
+    // Recording a run's answer is tried 3 times
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    const real = t.store.finishRun;
+    let calls = 0;
+    t.store.finishRun = async (...args) => { if (++calls < 3) throw new Error("injected: finishRun failed"); return real(...args); };
+    const answer = await t.service.inviteNext({ count: 1 });
+    check("recording a run's answer that fails twice lands on the 3rd try", calls === 3 && t.store.run.result?.invited?.length === 1 && !t.store.run.lockedUntil && answer.invited.length === 1);
+    await t.signUp(person(2));
+    calls = -10;
+    const again = await t.service.inviteNext({ count: 1 });
+    check("failing all 3 times: the run still answers, and the team is alerted that it shows as going until lockedUntil",
+        again.invited?.length === 1 && t.store.run.lockedUntil && t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run's answer wasn't recorded") && l.includes(t.store.run.lockedUntil)));
+}
+{
+    // Taking the lock fails: nothing is invited, and if the lock was taken even so, it's freed
+    for (const landed of [false, true]) {
+        const t = setup({ autoInviteLimit: 0 });
+        await t.signUp(person(1));
+        const real = t.store.startRun;
+        t.store.startRun = async (run) => { if (landed) await real(run); throw new Error("injected: startRun's answer was lost"); };
+        let threw = null;
+        try { await t.service.inviteNext({ count: 1 }); } catch (error) { threw = error.message; }
+        check(`taking the lock fails (${landed ? "but it landed" : "it didn't land"}): throws, nobody invited, and no lock left held`,
+            threw?.includes("startRun") && t.sendEmail.sent.length === 0 && !t.store.run?.lockedUntil, t.store.run);
+    }
 }
 
 // --- One of the first N whose invite failed isn't overtaken by later sign-ups

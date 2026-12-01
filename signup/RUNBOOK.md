@@ -30,7 +30,7 @@ After the first deploy (see README.md):
 
 ## Day to day
 
-**See who's waiting**: the admin console will show this. Until then:
+**See who's waiting**: in the admin console's "Alpha sign-ups" tab, once it's there. Or:
 
 ```bash
 aws dynamodb query --table-name lcw-welcome-signups --index-name status-index \
@@ -38,25 +38,49 @@ aws dynamodb query --table-name lcw-welcome-signups --index-name status-index \
   --expression-attribute-values '{":q":{"S":"queued"}}' --select COUNT
 ```
 
-**Invite the next group**: check with a dry run first, then invite. People are invited in sign-up order. Each email counts toward the daily cap (300 by default), so keep a group under what's left of today's cap.
+**Invite the next group**: in the admin console's "Alpha sign-ups" tab (digitalcredentials/lcw-admin-front-end#5; until it's there, use the terminal, below). Pick how many, check who that would be, and confirm. People are invited in sign-up order. Each email counts toward the daily cap (300 by default), so keep a group under what's left of today's cap. The run goes on in the background (up to 15 minutes for 100); the tab shows it as going, then its result. Only one run can go at a time: the button is off while one is going, and if two people click at once, only one run goes.
+
+The result says how many were invited and how many failed. "Stopped at the daily email limit" (`capReached`) means it stopped at the daily cap; "stopped after 3 failures in a row" (`stoppedOnFailures`) means lcw-back-end or SES is probably down (see the alerts below); "stopped early" (`stoppedEarly`) means it ran short of time. Whoever wasn't reached stays queued, in order: run it again once the cause is fixed.
+
+**If the console isn't available**, someone with AWS access can run it from a terminal. Check with a dry run first, then invite:
 
 ```bash
 AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-welcome-invite --cli-binary-format raw-in-base64-out \
   --payload '{"count": 25, "dryRun": true}' /dev/stdout
 AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-welcome-invite --cli-binary-format raw-in-base64-out \
-  --payload '{"count": 25}' /dev/stdout
+  --payload '{"count": 25, "startedBy": "you@example.org"}' /dev/stdout
 ```
 
-`--cli-read-timeout 0` and `AWS_MAX_ATTEMPTS=1` matter: without them, the AWS CLI gives up waiting after 60 seconds and tries again while the first run is still going. Only one run can go at a time, so that try, or anyone else's run or dry run meanwhile, is refused with `TooManyRequestsException` (Rate Exceeded) and invites nobody. Wait for the answer before running it again.
+`--cli-read-timeout 0` and `AWS_MAX_ATTEMPTS=1` matter: without them, the AWS CLI gives up waiting after 60 seconds and tries again while the first run is still going. That try is refused (`TooManyRequestsException`, "Rate Exceeded", or `"a run is already going"`) and invites nobody, as is anyone else's run or dry run meanwhile. Wait for the answer before running it again. The run shows in the console like any other, with your `startedBy`.
 
-The answer lists who was invited and anyone who failed. `capReached` means it stopped at the daily cap; `stoppedOnFailures` means it stopped after 3 failures in a row (see the alerts below).
+**See the run going now, or the last one** (what the console shows):
+
+```bash
+aws dynamodb get-item --table-name lcw-welcome-counters --key '{"key":{"S":"invite-run"}}' --consistent-read
+```
+
+`lockedUntil` later than now: a run is going. `finishedAt` and `result`: it's done, and `result` is its answer. Neither: it was cut off (see "A run shown as going").
+
+### A run shown as going
+
+A run holds its lock until it's done, or at most a minute past the function's 15-minute timeout (`lockedUntil`). If the function crashed or timed out, no run can start until then; after that the lock lapses by itself, and the row shows a run with no `finishedAt`. If an alert said "a run's answer wasn't recorded", the run did finish (its invites went; see the log), but the row still shows it as going until `lockedUntil`.
+
+Usually, wait for `lockedUntil` to pass. To free it sooner, first make sure no run is going: the log's last line for that run is "Invite the next N (count: …)" or "inviting the next group stopped", or nothing has been logged for over 15 minutes. Then, with the row's `runId`:
+
+```bash
+aws dynamodb update-item --table-name lcw-welcome-counters --key '{"key":{"S":"invite-run"}}' \
+  --update-expression "REMOVE lockedUntil" --condition-expression "runId = :id" \
+  --expression-attribute-values '{":id":{"S":"<runId>"}}'
+```
+
+Anyone the cut-off run was partway through inviting is invited by the next run, once 15 minutes have passed.
 
 ## When an alert arrives
 
 | Alert | What it means | What to do |
 |---|---|---|
 | `lcw-welcome-daily-email-cap-reached` | Today's emails (UTC) reached `DailyEmailCap`. No more invites go out until tomorrow (UTC). Nobody is lost: they stay queued, and anyone among the first 100 keeps their place. | Look at today's sign-ups. **If they look real**, raise `DailyEmailCap` (redeploy) or wait for tomorrow, then run "invite the next N". **If they look like junk**, see "A flood of junk sign-ups". |
-| `lcw-welcome-signup-problems` | An invite failed, or a sign-up did. The person is back in their place in the queue, unless their invite has now failed 3 times. | Read the log (below). **"(making the code)"** means lcw-back-end's `/registration-codes` is failing: tell James. **"(sending the email)"** means SES is failing: check SES in the console (sending paused, a quota, the domain). **"3 invites failed in a row"** means one of those is down or set up wrong (SES refusing every address, say: check `FromEmail`). Once fixed, run "invite the next N"; the people who failed go first. **"set aside as failed"** means SES refused one address 3 times: see "Failed sign-ups". **"wasn't enough time left"** means an invite was too slow to start, in a sign-up's request or in an "invite the next N" run (which then stops early): they keep their place; run "invite the next N" to invite them, once no run is going. Often, DynamoDB or lcw-back-end is slow. |
+| `lcw-welcome-signup-problems` | An invite failed, or a sign-up did. The person is back in their place in the queue, unless their invite has now failed 3 times. | Read the log (below). **"(making the code)"** means lcw-back-end's `/registration-codes` is failing: tell James. **"(sending the email)"** means SES is failing: check SES in the console (sending paused, a quota, the domain). **"3 invites failed in a row"** means one of those is down or set up wrong (SES refusing every address, say: check `FromEmail`). Once fixed, run "invite the next N"; the people who failed go first. **"set aside as failed"** means SES refused one address 3 times: see "Failed sign-ups". **"wasn't enough time left"** means an invite was too slow to start, in a sign-up's request or in an "invite the next N" run (which then stops early): they keep their place; run "invite the next N" to invite them, once no run is going. Often, DynamoDB or lcw-back-end is slow. **"a run's answer wasn't recorded"** means a run finished but the table didn't take its answer: see "A run shown as going". |
 | `lcw-welcome-signup-function-errors` / `lcw-welcome-invite-function-errors` | A function crashed or timed out. | Read its log. An invite cut off partway can be finished after 15 minutes, by the next "invite the next N" (run it) or by the person signing up again, with the code already made. |
 
 Reading the logs:

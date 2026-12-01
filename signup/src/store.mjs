@@ -32,6 +32,14 @@
 //                          IPv4 address, or an IPv6 /64, as an unsalted hash (it
 //                          hides the address at a glance, but someone who can read
 //                          the table could work an IPv4 address out from it)
+// and one row that isn't a counter:
+//   invite-run             the "invite the next N" run going now, or the last one:
+//                          runId, startedAt, startedBy (if given), count, and
+//                          lockedUntil while it's going (its lock); once it's done,
+//                          finishedAt and result (its answer, as JSON). A run is
+//                          going while lockedUntil is later than now. One that has
+//                          neither lockedUntil nor finishedAt was cut off.
+//                          The admin console (lcw-admin-back-end) reads this row.
 import {
     DynamoDBClient, GetItemCommand, PutItemCommand, UpdateItemCommand, QueryCommand,
     ConditionalCheckFailedException
@@ -253,6 +261,50 @@ export function dynamoStore({
                 ConditionExpression: "n > :zero",
                 ExpressionAttributeValues: { ":minus": N(-1), ":zero": N(0) }
             }));
+        },
+
+        // Starts an "invite the next N" run: takes the lock on the invite-run row,
+        // if no run holds it (lockedUntil passed, or none), and records the run.
+        // With ifLastRun (a runId, or null for none), only if the last run is still
+        // that one, so a start the caller asked for after seeing that run can't
+        // follow another run that started since. False when refused.
+        async startRun({ runId, startedAt, startedBy, count, lockedUntil, ifLastRun }) {
+            const done = await conditional(client, new UpdateItemCommand({
+                TableName: countersTable,
+                Key: { key: S("invite-run") },
+                UpdateExpression: "SET runId = :runId, startedAt = :startedAt, #count = :count, lockedUntil = :lockedUntil" +
+                    (startedBy ? ", startedBy = :startedBy" : "") + " REMOVE finishedAt, #result" + (startedBy ? "" : ", startedBy"),
+                ConditionExpression: "(attribute_not_exists(lockedUntil) OR lockedUntil < :startedAt)" +
+                    (ifLastRun === undefined ? "" : ifLastRun === null ? " AND attribute_not_exists(runId)" : " AND runId = :ifLastRun"),
+                ExpressionAttributeNames: { "#count": "count", "#result": "result" },
+                ExpressionAttributeValues: {
+                    ":runId": S(runId), ":startedAt": S(startedAt), ":count": N(count), ":lockedUntil": S(lockedUntil),
+                    ...(startedBy && { ":startedBy": S(startedBy) }),
+                    ...(typeof ifLastRun === "string" && { ":ifLastRun": S(ifLastRun) })
+                }
+            }));
+            return done !== false;
+        },
+
+        // Records a run's answer and frees the lock; false if the row is now another run's
+        async finishRun(runId, finishedAt, result) {
+            const done = await conditional(client, new UpdateItemCommand({
+                TableName: countersTable,
+                Key: { key: S("invite-run") },
+                UpdateExpression: "SET finishedAt = :finishedAt, #result = :result REMOVE lockedUntil",
+                ConditionExpression: "runId = :runId",
+                ExpressionAttributeNames: { "#result": "result" },
+                ExpressionAttributeValues: { ":runId": S(runId), ":finishedAt": S(finishedAt), ":result": S(JSON.stringify(result)) }
+            }));
+            return done !== false;
+        },
+
+        // The invite-run row, with result parsed; null if there's never been a run
+        async getRun() {
+            const { Item } = await client.send(new GetItemCommand({ TableName: countersTable, Key: { key: S("invite-run") }, ConsistentRead: true }));
+            const run = plain(Item);
+            if (run?.result !== undefined) run.result = JSON.parse(run.result);
+            return run;
         },
 
         async count(counter) {
