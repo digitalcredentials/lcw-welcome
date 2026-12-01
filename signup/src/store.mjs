@@ -268,14 +268,16 @@ export function dynamoStore({
         // if no run holds it (lockedUntil passed, or none), and records the run.
         // With ifLastRun (a runId, or null for none), only if the last run is still
         // that one, so a start the caller asked for after seeing that run can't
-        // follow another run that started since. False when refused.
+        // follow another run that started since. Never with the runId the row
+        // already holds. False when refused.
         async startRun({ runId, startedAt, startedBy, count, lockedUntil, ifLastRun }) {
             const done = await conditional(client, new UpdateItemCommand({
                 TableName: countersTable,
                 Key: { key: S("invite-run") },
                 UpdateExpression: "SET runId = :runId, startedAt = :startedAt, #count = :count, lockedUntil = :lockedUntil" +
                     (startedBy ? ", startedBy = :startedBy" : "") + " REMOVE finishedAt, #result" + (startedBy ? "" : ", startedBy"),
-                ConditionExpression: "(attribute_not_exists(lockedUntil) OR lockedUntil < :startedAt)" +
+                // Never twice with the same runId: a repeat of the same start (Lambda can deliver an event twice)
+                ConditionExpression: "(attribute_not_exists(lockedUntil) OR lockedUntil < :startedAt) AND (attribute_not_exists(runId) OR runId <> :runId)" +
                     (ifLastRun === undefined ? "" : ifLastRun === null ? " AND attribute_not_exists(runId)" : " AND runId = :ifLastRun"),
                 ExpressionAttributeNames: { "#count": "count", "#result": "result" },
                 ExpressionAttributeValues: {

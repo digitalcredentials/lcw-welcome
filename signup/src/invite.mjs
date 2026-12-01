@@ -3,10 +3,12 @@
 // it with lambda:InvokeFunction, so only people signed in there can run it.
 //   { "count": 25, "dryRun": true }
 //       -> { dryRun, wouldInvite: [{ email, name, organization, signedUpAt }] }
-//   { "count": 25, "startedBy": "admin@example.org", "ifLastRun": "<runId>" or null }
+//   { "count": 25, "runId": "<a new id>", "startedBy": "admin@example.org", "ifLastRun": "<runId>" or null }
 //       -> { runId, invited: [emails], skipped, failed, capReached, stoppedEarly, stoppedOnFailures }
-//   startedBy (whoever started it) and ifLastRun are optional. Anything not as above -> { error },
-//   with nothing invited. While another run is going -> { error: "a run is already going" }.
+//   { "count": 25, "startedBy": "you@example.org", "fromTerminal": true }   (from a terminal, RUNBOOK.md)
+//   A run needs ifLastRun or fromTerminal. runId (1 to 100 letters, digits or hyphens; made
+//   if not given) and startedBy (whoever started it) are optional. Anything not as above ->
+//   { error }, with nothing invited. While another run is going -> { error: "a run is already going" }.
 //   The caller must check for error: it's an answer, not a failed invocation, so it doesn't alarm.
 //
 // How the admin console starts it: in the background (InvocationType "Event"),
@@ -16,11 +18,14 @@
 // refuses if another has started since that row was read, so two admins
 // clicking at once invite N people, not 2N, even if Lambda holds the second
 // start back until the first run has finished (ReservedConcurrentExecutions: 1).
-// A background run's answer goes nowhere, so the console reads it from the
-// invite-run row, with when it started and finished and startedBy.
+// It also sends a new runId of its own. A background run's answer goes nowhere,
+// so the console waits for the invite-run row to hold that runId, then reads
+// the run there, with when it started and finished and startedBy. A start
+// with a runId the row already holds is refused, so an event Lambda delivers
+// twice runs once.
 //
-// Run from a terminal instead (RUNBOOK.md), it answers when done. Leaving
-// out ifLastRun skips that check; one run at a time still holds.
+// Run from a terminal instead (RUNBOOK.md), it answers when done.
+// fromTerminal: true skips the ifLastRun check; one run at a time still holds.
 //
 // No invoke is ever retried, by Lambda (template.yaml's EventInvokeConfig) or
 // by the caller: a retry is a second run, which invites another N.
@@ -51,6 +56,8 @@ export const handler = async (event, context) => {
             dryRun: event?.dryRun,
             startedBy: event?.startedBy,
             ifLastRun: event?.ifLastRun,
+            fromTerminal: event?.fromTerminal,
+            runId: event?.runId,
             timeLeft: () => context?.getRemainingTimeInMillis?.() ?? Infinity
         });
     } catch (error) {

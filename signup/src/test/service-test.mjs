@@ -2,7 +2,7 @@
 //   cd signup/src && npm test
 import { makeService, describeError } from "../service.mjs";
 import { inviteEmail } from "../email.mjs";
-import { memoryStore, fakeMinter, fakeMailer, quietLog, manualClock, checker } from "./helpers.mjs";
+import { memoryStore, fakeMinter, fakeMailer, quietLog, manualClock, checker, asTerminal } from "./helpers.mjs";
 
 const { check, done } = checker();
 const HOUR = 3_600_000;
@@ -10,11 +10,11 @@ const HOUR = 3_600_000;
 function setup(overrides = {}) {
     const store = memoryStore(), mintCode = fakeMinter(), sendEmail = fakeMailer(), log = quietLog(), clock = manualClock();
     const config = { autoInviteLimit: 3, dailyEmailCap: 100, ipHourlyLimit: 100, resendGapMinutes: 60, resendDailyCap: 100, maxResends: 100, maxFailures: 3, maxBatch: 100, ...overrides };
-    const service = makeService({ store, mintCode, sendEmail, config, log, clock, wait: async () => {} });
+    const raw = makeService({ store, mintCode, sendEmail, config, log, clock, wait: async () => {} }), service = asTerminal(raw);
     let n = 0;
     // Signs someone up a millisecond after the last, from their own IP address unless told otherwise
     const signUp = (input, ip = `10.0.0.${++n}`) => { clock.advance(1); return service.signUp(input, ip); };
-    return { store, mintCode, sendEmail, log, clock, service, signUp };
+    return { store, mintCode, sendEmail, log, clock, service, raw, signUp };
 }
 const person = (i, extra = {}) => ({ name: `Person ${i}`, email: `p${i}@example.org`, ...extra });
 
@@ -335,21 +335,51 @@ for (const what of ["mintCode", "sendEmail"]) {
     check("ifLastRun naming the last run: it runs", third.invited.join() === "p3@example.org,p4@example.org");
     const stale = await t.service.inviteNext({ count: 2, ifLastRun: first.runId });
     check("ifLastRun naming an older run: refused", stale.error?.startsWith("another run has started") && t.sendEmail.sent.length === 4);
-    const noCheck = await t.service.inviteNext({ count: 2 });
-    check("no ifLastRun (from a terminal): runs with no check", noCheck.invited.join() === "p5@example.org,p6@example.org");
+    const neither = await t.raw.inviteNext({ count: 2 });
+    check("neither ifLastRun nor fromTerminal: refused, nobody invited, the row untouched", neither.error?.startsWith("send ifLastRun") && t.sendEmail.sent.length === 4 && t.store.run.runId === third.runId, neither);
+    check("...though a dry run needs neither", (await t.raw.inviteNext({ count: 2, dryRun: true })).wouldInvite.length === 2);
+    const noCheck = await t.service.inviteNext({ count: 2, fromTerminal: true });
+    check("fromTerminal: true: runs with no ifLastRun check", noCheck.invited.join() === "p5@example.org,p6@example.org");
 }
 {
     const t = setup({ autoInviteLimit: 0 });
     await t.signUp(person(1));
     const bad = [
         ["startedBy", 42], ["startedBy", ""], ["startedBy", "   "], ["startedBy", null], ["startedBy", "x".repeat(255)],
-        ["ifLastRun", 7], ["ifLastRun", ""], ["ifLastRun", {}], ["ifLastRun", "x".repeat(101)]
+        ["ifLastRun", 7], ["ifLastRun", ""], ["ifLastRun", {}], ["ifLastRun", "x".repeat(101)],
+        ["fromTerminal", false], ["fromTerminal", "true"], ["fromTerminal", 1],
+        ["runId", ""], ["runId", 5], ["runId", "has space"], ["runId", "x".repeat(101)], ["runId", "a/b"]
     ];
     for (const [field, value] of bad) {
         const answer = await t.service.inviteNext({ count: 1, [field]: value });
         check(`${field} ${JSON.stringify(value).slice(0, 20)} is refused: nothing invited, no run recorded`, typeof answer.error === "string" && answer.error.startsWith(field) && t.sendEmail.sent.length === 0 && t.store.run === null, answer);
     }
-    check("a long but valid startedBy (254) is taken", (await t.service.inviteNext({ count: 1, startedBy: `${"x".repeat(242)}@example.org` })).invited?.length === 1);
+    check("a long but valid startedBy (254, and spaces around it) is taken", (await t.service.inviteNext({ count: 1, startedBy: ` ${"x".repeat(242)}@example.org ` })).invited?.length === 1);
+}
+{
+    // The caller's own runId: the row holds it, so the console can tell its run from another's
+    const t = setup({ autoInviteLimit: 0 });
+    for (let i = 1; i <= 3; i++) await t.signUp(person(i));
+    const mine = await t.service.inviteNext({ count: 1, ifLastRun: null, runId: "console-run-1" });
+    check("a given runId is the run's: in its answer and on the row", mine.runId === "console-run-1" && t.store.run.runId === "console-run-1" && t.store.run.result.runId === "console-run-1");
+    // Lambda delivers the same event twice (at-least-once): the repeat is refused, even from a terminal
+    t.clock.advance(60_000);
+    const repeat = await t.service.inviteNext({ count: 1, ifLastRun: "console-run-1", runId: "console-run-1" });
+    const repeatTerminal = await t.service.inviteNext({ count: 1, fromTerminal: true, runId: "console-run-1" });
+    check("the same start delivered again: \"this run has already been started\", nobody more invited", repeat.error === "this run has already been started" && repeatTerminal.error === "this run has already been started" && t.sendEmail.sent.length === 1, { repeat, repeatTerminal });
+    // Two consoles that saw the same run: each waits for its own runId, so the refused one knows
+    const [a, b] = await Promise.all([t.service.inviteNext({ count: 1, ifLastRun: "console-run-1", runId: "a" }), t.service.inviteNext({ count: 1, ifLastRun: "console-run-1", runId: "b" })]);
+    check("two consoles at once: the row holds only the runId of the one that went", [a, b].filter((r) => r.invited).length === 1 && t.store.run.runId === [a, b].find((r) => r.invited).runId);
+}
+{
+    // A retry of recording a run's answer finds the row is another run's: the earlier try probably landed
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    const real = t.store.finishRun;
+    let calls = 0;
+    t.store.finishRun = async (...args) => { if (++calls === 1) { await real(...args); throw new Error("injected: the answer was lost"); } return false; };
+    await t.service.inviteNext({ count: 1 });
+    check("a retry that finds the answer already recorded warns, and doesn't alert", calls === 2 && !t.log.lines.some((l) => l.includes("INVITE_FAILED: a run's answer")) && t.log.lines.some((l) => l.startsWith("warn") && l.includes("probably recorded")));
 }
 {
     // A run that fails partway (reading the queue) still frees its lock and records why
@@ -400,6 +430,7 @@ for (const what of ["mintCode", "sendEmail"]) {
     check("with ifLastRun, refused, and no run going: \"another run has started since\"", (await t.service.inviteNext({ count: 1, ifLastRun: "older" })).error?.startsWith("another run has started since"));
     t.store.getRun = async () => { throw new Error("injected"); };
     check("no ifLastRun, and the row can't be read: still \"a run is already going\"", (await t.service.inviteNext({ count: 1 })).error === "a run is already going");
+    check("with ifLastRun, and the row can't be read: \"a run is already going\"", (await t.service.inviteNext({ count: 1, ifLastRun: "older" })).error === "a run is already going");
 }
 {
     // Taking the lock fails, and so does freeing it: the team is told it may be held until lockedUntil
@@ -408,6 +439,9 @@ for (const what of ["mintCode", "sendEmail"]) {
     t.store.startRun = async () => { throw new Error("injected: startRun's answer was lost"); };
     t.store.finishRun = async () => { throw new Error("injected: finishRun failed"); };
     try { await t.service.inviteNext({ count: 1 }); } catch { /* expected */ }
+    t.store.finishRun = async () => false;   // the cleanup finds no lock of this run's: its write may still land
+    try { await t.service.inviteNext({ count: 1 }); } catch { /* expected */ }
+    check("...and the same when the cleanup finds no lock of the run's", t.log.lines.filter((l) => l.includes("its lock may be held until")).length === 2);
     check("taking the lock and freeing it both fail: INVITE_FAILED says the lock may be held, and until when",
         t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run couldn't start, and its lock may be held until 2026-12-15T15:16")), t.log.lines);
 }

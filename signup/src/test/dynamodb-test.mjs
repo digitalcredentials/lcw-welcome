@@ -9,7 +9,7 @@
 import { CreateTableCommand, DeleteTableCommand, GetItemCommand } from "@aws-sdk/client-dynamodb";
 import { dynamoStore, tableClient } from "../store.mjs";
 import { makeService } from "../service.mjs";
-import { fakeMinter, fakeMailer, quietLog, manualClock, checker } from "./helpers.mjs";
+import { fakeMinter, fakeMailer, quietLog, manualClock, checker, asTerminal } from "./helpers.mjs";
 
 const endpoint = process.env.DYNAMODB_ENDPOINT ?? "http://localhost:8000";
 // The deployed client's settings (one try, so nothing here passes only on a retry), with
@@ -46,7 +46,7 @@ async function setup(suffix, overrides = {}) {
     // A small delay in minting, so requests that arrive together really overlap
     const slowMint = async (email) => { await new Promise((r) => setTimeout(r, 5)); return mintCode(email); };
     slowMint.calls = mintCode.calls;
-    const service = makeService({ store, mintCode: slowMint, sendEmail, config, log, clock });
+    const service = asTerminal(makeService({ store, mintCode: slowMint, sendEmail, config, log, clock }));
     return { ...tables, store, mintCode, sendEmail, log, clock, service };
 }
 const person = (i) => ({ name: `Person ${i}`, email: `p${i}@example.org` });
@@ -254,6 +254,7 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     check("ifLastRun naming the last run lands", await t.store.startRun({ runId: "z", startedAt: "2026-12-15T15:03:00.000Z", count: 2, lockedUntil: "2026-12-15T15:19:00.000Z", ifLastRun: `run-${winner}` }));
     run = await t.store.getRun();
     check("...replacing the row: no startedBy (none given), no finishedAt or result left from the last run", run.runId === "z" && run.startedBy === undefined && run.finishedAt === undefined && run.result === undefined && run.count === 2, run);
+    check("a start with the runId the row holds is refused (a repeat of the same start)", !(await t.store.startRun({ runId: "z", startedAt: "2026-12-15T15:19:00.001Z", count: 1, lockedUntil: "2026-12-15T15:35:00.000Z" })));
     check("a lock past lockedUntil (a run cut off) lapses: the next start lands", await t.store.startRun({ runId: "after", startedAt: "2026-12-15T15:19:00.001Z", count: 1, lockedUntil: "2026-12-15T15:35:00.000Z" }));
     const rawRow = (await client.send(new GetItemCommand({ TableName: t.countersTable, Key: { key: { S: "invite-run" } } }))).Item;
     check("the row has no removeAt, so DynamoDB's TTL never deletes it", rawRow && rawRow.removeAt === undefined);
@@ -263,8 +264,9 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     t.clock.set("2026-12-15T16:00:00.000Z");
     const seen = (await t.store.getRun()).runId;
     const [a, b] = await Promise.all([t.service.inviteNext({ count: 3, ifLastRun: seen, startedBy: "a@dcc.example" }), t.service.inviteNext({ count: 3, ifLastRun: seen, startedBy: "b@dcc.example" })]);
+    // A third start that saw the same run, arriving after the first has finished, as Lambda runs a held-back one
     const held = await t.service.inviteNext({ count: 3, ifLastRun: seen, startedBy: "c@dcc.example" });
-    check("two consoles that saw the same run start at once, and a third start is held back: 3 invited in all, not 9",
+    check("two consoles that saw the same run start at once, and a third arrives after: 3 invited in all, not 9",
         t.sendEmail.sent.length === 3 && [a, b, held].filter((r) => r.invited).length === 1 && [a, b, held].filter((r) => r.error).length === 2, { a, b, held });
     run = await t.store.getRun();
     const winnerAnswer = [a, b].find((r) => r.invited);
@@ -291,12 +293,18 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     const stale = await handler({ count: 1, ifLastRun: "older", startedBy: "admin@dcc.example" }, context);
     const noneSeen = await handler({ count: 1, ifLastRun: null }, context);
     await store.startRun({ runId: "going", startedAt: new Date().toISOString(), count: 1, lockedUntil: new Date(Date.now() + 600_000).toISOString(), startedBy: "other@dcc.example" });
-    const going = await handler({ count: 1, startedBy: "admin@dcc.example" }, context);
+    const going = await handler({ count: 1, startedBy: "admin@dcc.example", fromTerminal: true }, context);
+    const neither = await handler({ count: 1 }, context);
+    const badId = await handler({ count: 1, ifLastRun: null, runId: "no spaces allowed" }, context);
+    const repeat = await handler({ count: 1, fromTerminal: true, runId: "going" }, context);
     console.log = quiet; console.warn = quietWarn;
     check("the handler passes startedBy on: a bad one is refused", badBy.error?.startsWith("startedBy"), badBy);
     check("...and ifLastRun: a bad one is refused", badIf.error?.startsWith("ifLastRun"), badIf);
     check("...an older run's id is refused", stale.error?.startsWith("another run has started"), stale);
     check("...as is null once there's been a run", noneSeen.error?.startsWith("another run has started"), noneSeen);
+    check("...and fromTerminal: neither it nor ifLastRun is refused", neither.error?.startsWith("send ifLastRun"), neither);
+    check("...and runId: a bad one is refused", badId.error?.startsWith("runId"), badId);
+    check("...and a start with the going run's runId is refused", repeat.error === "a run is already going", repeat);
     check("while a run is going: \"a run is already going\", and the row is still that run's", going.error === "a run is already going" && (await store.getRun()).startedBy === "other@dcc.example", going);
 }
 

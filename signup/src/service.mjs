@@ -54,6 +54,7 @@ const NEEDS_TO_MINT_MS = 17_000, NEEDS_TO_SEND_MS = 8_000;
 // A run of "invite the next N" holds its lock for the time it has left (at most
 // Lambda's longest timeout, 15 minutes) and a minute more
 const MAX_RUN_MS = 900_000, LOCK_SPARE_MS = 60_000;
+const RUN_ID = /^[A-Za-z0-9-]{1,100}$/;
 
 // Whether a send's error is about the person's address, so it counts against
 // them: SES refusing the request as invalid. lcw-back-end's errors never are: it
@@ -353,7 +354,9 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         for (let tries = 1; ; tries++) {
             try {
                 if (!(await store.finishRun(runId, clock().toISOString(), result))) {
-                    log.error("INVITE_FAILED: a run's answer wasn't recorded, as another run had taken over its lock");
+                    // On a retry, the earlier try may have landed (its answer lost), freeing the lock for the next run
+                    if (tries > 1) log.warn("A run's answer was probably recorded by an earlier try, whose answer was lost");
+                    else log.error("INVITE_FAILED: a run's answer wasn't recorded, as another run had taken over its lock");
                 }
                 return;
             } catch (error) {
@@ -370,27 +373,39 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
     // oldest first. With dryRun, sends nothing and answers who would be invited.
     // Otherwise only one run goes at a time (the invite-run row's lock, store.mjs),
     // and the run and its answer are kept there for the admin console. startedBy
-    // (the admin's email) is kept with it. With ifLastRun (the runId of the last
-    // run the caller saw, or null if it saw none), it only starts if no other run
-    // has started since. Stops early (stoppedEarly) if the time left, from
+    // (the admin's email) is kept with it, and runId, the caller's own id for the
+    // run (one is made if not given), so the caller can tell its run from another.
+    // A run must send ifLastRun (the runId of the last run the caller saw, or null
+    // if it saw none), and then only starts if no other run has started since; or
+    // fromTerminal: true, from someone waiting for the answer, which skips that
+    // check. A start with the runId the row already holds is refused (a repeat of
+    // the same start). Stops early (stoppedEarly) if the time left, from
     // timeLeft(), runs low, and (stoppedOnFailures) after FAILURES_IN_A_ROW
     // failures in a row.
-    async function inviteNext({ count, dryRun = false, startedBy, ifLastRun, timeLeft = () => Infinity } = {}) {
+    async function inviteNext({ count, dryRun = false, startedBy, ifLastRun, fromTerminal, runId: givenRunId, timeLeft = () => Infinity } = {}) {
         if (!Number.isInteger(count) || count < 1 || count > config.maxBatch) {
             return { error: `count must be a whole number from 1 to ${config.maxBatch}` };
         }
         // Only true or false: "true" sent as text (from a form, say) must not run for real
         if (typeof dryRun !== "boolean") return { error: "dryRun must be true or false" };
-        if (startedBy !== undefined && (typeof startedBy !== "string" || !startedBy.trim() || startedBy.length > MAX.email)) {
+        if (startedBy !== undefined && (typeof startedBy !== "string" || !startedBy.trim() || startedBy.trim().length > MAX.email)) {
             return { error: "startedBy must be the email of whoever started the run" };
         }
         if (ifLastRun !== undefined && ifLastRun !== null && (typeof ifLastRun !== "string" || !ifLastRun || ifLastRun.length > 100)) {
             return { error: "ifLastRun must be the runId of the last run, or null if there's been none" };
         }
+        if (fromTerminal !== undefined && fromTerminal !== true) return { error: "fromTerminal must be true, or left out" };
+        if (givenRunId !== undefined && (typeof givenRunId !== "string" || !RUN_ID.test(givenRunId))) {
+            return { error: "runId must be 1 to 100 letters, digits or hyphens" };
+        }
         if (dryRun) return { dryRun: true, wouldInvite: await listNext(count) };
+        // Without either, a start Lambda held back until a short run had finished would then run too
+        if (ifLastRun === undefined && !fromTerminal) {
+            return { error: "send ifLastRun (the runId of the last run seen, or null), or fromTerminal: true" };
+        }
 
         const now = clock();
-        const runId = randomUUID();
+        const runId = givenRunId ?? randomUUID();
         // Held past the function's timeout (at most 15 minutes), so a run cut off by it
         // still holds the lock until it has surely stopped
         const lockedUntil = new Date(now.getTime() + Math.min(timeLeft(), MAX_RUN_MS) + LOCK_SPARE_MS).toISOString();
@@ -400,19 +415,22 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
             started = await store.startRun(run);
         } catch (error) {
             // The lock may have been taken even so (the write landed, its answer was lost): free it if so
-            await store.finishRun(runId, clock().toISOString(), { error: "the run couldn't start" }).catch((cleanupError) => {
-                log.error(`INVITE_FAILED: a run couldn't start, and its lock may be held until ${lockedUntil} (RUNBOOK.md, "A run shown as going"):`, describeError(cleanupError));
-            });
+            // If that also fails, or finds no lock of this run's (its write may still land), say so
+            const freed = await store.finishRun(runId, clock().toISOString(), { runId, error: "the run couldn't start" }).catch(() => false);
+            if (!freed) log.error(`INVITE_FAILED: a run couldn't start, and its lock may be held until ${lockedUntil} (RUNBOOK.md, "A run shown as going")`);
             throw error;
         }
         if (!started) {
-            // Without ifLastRun, only the lock refuses a start. With it, the row tells which refused it.
-            const last = ifLastRun === undefined ? null : await store.getRun().catch(() => null);
-            const going = ifLastRun === undefined || (Boolean(last?.lockedUntil) && last.lockedUntil >= now.toISOString());
-            log.warn(`A run of "invite the next N" didn't start: ${going ? "another run is going" : "another run has started since the caller last looked"}`);
-            return going
-                ? { error: "a run is already going" }
-                : { error: "another run has started since you last looked, so this one didn't start: check that run's result first" };
+            // The row tells which check refused it; if it can't be read, it's taken to be the lock
+            const last = await store.getRun().catch(() => undefined);
+            const why = last === undefined || (last?.lockedUntil && last.lockedUntil >= now.toISOString()) ? "going"
+                : last?.runId === runId ? "repeat" : ifLastRun === undefined ? "going" : "since";
+            log.warn(`A run of "invite the next N" didn't start: ${{ going: "another run is going", repeat: "it repeats a start already made", since: "another run has started since the caller last looked" }[why]}`);
+            return {
+                going: { error: "a run is already going" },
+                repeat: { error: "this run has already been started" },
+                since: { error: "another run has started since you last looked, so this one didn't start: check that run's result first" }
+            }[why];
         }
 
         let results, failure;
