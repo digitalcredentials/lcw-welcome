@@ -347,6 +347,7 @@ for (const what of ["mintCode", "sendEmail"]) {
     await t.signUp(person(1));
     const bad = [
         ["startedBy", 42], ["startedBy", ""], ["startedBy", "   "], ["startedBy", null], ["startedBy", "x".repeat(255)],
+        ["startedBy", "Jane"], ["startedBy", "us-east-1:1234-abcd"], ["startedBy", "a@b"],
         ["ifLastRun", 7], ["ifLastRun", ""], ["ifLastRun", {}], ["ifLastRun", "x".repeat(101)],
         ["fromTerminal", false], ["fromTerminal", "true"], ["fromTerminal", 1],
         ["fromTerminal", true, { ifLastRun: null }],
@@ -483,6 +484,75 @@ for (const what of ["mintCode", "sendEmail"]) {
     const t = setup({ autoInviteLimit: 0 });
     await t.signUp(person(1));
     check("ifLastRun naming a run when there's been none: says so", (await t.service.inviteNext({ count: 1, ifLastRun: "old-id" })).error?.startsWith("ifLastRun names a run, but there's been none"));
+}
+{
+    // The first try at recording the answer doesn't land, and the lock is freed by hand (RUNBOOK.md) before the
+    // retry, even by a command that leaves startToken: that's alerted, not taken as this run's answer recorded
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    const real = t.store.finishRun;
+    let calls = 0;
+    t.store.finishRun = async (...args) => {
+        if (++calls === 1) {
+            Object.assign(t.store.run, { finishedAt: "2026-12-15T15:00:30.000Z", result: { error: "freed by hand" } });
+            delete t.store.run.lockedUntil;
+            throw new Error("injected: finishRun timed out");
+        }
+        return real(...args);
+    };
+    await t.service.inviteNext({ count: 1 });
+    check("a lock freed by hand between tries at recording the answer: alerted, not warned as recorded",
+        calls === 2 && t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run (runId ") && l.includes("lock had been freed")) && !t.log.lines.some((l) => l.includes("recorded by an earlier try")), t.log.lines);
+}
+
+// --- Console starts' records (invite-run#<runId>), so the console can find its run after a newer one replaces the row
+{
+    const t = setup({ autoInviteLimit: 0 });
+    for (let i = 1; i <= 4; i++) await t.signUp(person(i));
+    // The record is kept before the lock is freed, so it's there by the time a newer run can replace the row
+    const realFinish = t.store.finishRun;
+    let recordWhenFreed;
+    t.store.finishRun = async (...args) => { recordWhenFreed = await t.store.getRunRecord("c1"); return realFinish(...args); };
+    const c1 = await t.service.inviteNext({ count: 1, ifLastRun: null, runId: "c1", startedBy: " a@dcc.example " });
+    t.store.finishRun = realFinish;
+    const r1 = t.store.records.get("c1");
+    check("a console run's record: its answer, startedAt, startedBy (trimmed), count, finishedAt, kept 7 days",
+        JSON.stringify(r1.result) === JSON.stringify(c1) && r1.startedAt === t.store.run.startedAt && r1.startedBy === "a@dcc.example" && r1.count === 1 && r1.finishedAt &&
+        r1.removeAt === Math.floor(Date.parse(r1.finishedAt) / 1000) + 7 * 86_400, r1);
+    check("...kept before the lock was freed", recordWhenFreed?.result?.invited?.length === 1);
+    const refused = await t.service.inviteNext({ count: 1, ifLastRun: "not-c1", runId: "c2" });
+    check("a refused console start's record says why", t.store.records.get("c2")?.refused === refused.error && refused.error.startsWith("another run has started since"), t.store.records.get("c2"));
+    await t.service.inviteNext({ count: 1, ifLastRun: "c1", runId: "c1" });
+    check("a repeat of a start that went leaves its record alone", t.store.records.get("c1").result?.invited?.length === 1 && !t.store.records.get("c1").refused);
+    await t.service.inviteNext({ count: 1, fromTerminal: true });
+    check("a start that sent no runId (the terminal's) keeps no record", t.store.records.size === 2);
+    t.store.listQueued = async () => { throw new Error("injected: the queue couldn't be read"); };
+    try { await t.service.inviteNext({ count: 1, ifLastRun: t.store.run.runId, runId: "c3" }); } catch { /* expected */ }
+    check("a console run that throws records why", t.store.records.get("c3")?.result?.error?.startsWith("the run stopped"), t.store.records.get("c3"));
+}
+{
+    // Keeping a finished run's record is tried 3 times; if all fail, the team is told the console may say it didn't start
+    const t = setup({ autoInviteLimit: 0 });
+    for (let i = 1; i <= 2; i++) await t.signUp(person(i));
+    const real = t.store.recordRunFinished;
+    let calls = 0;
+    t.store.recordRunFinished = async (...args) => { if (++calls < 3) throw new Error("injected: record failed"); return real(...args); };
+    const first = await t.service.inviteNext({ count: 1, ifLastRun: null, runId: "r1" });
+    check("a run's record that fails twice lands on the 3rd try, and the lock is still freed", calls === 3 && t.store.records.get("r1")?.result?.invited?.length === 1 && !t.store.run.lockedUntil && first.invited.length === 1);
+    calls = -10;
+    const second = await t.service.inviteNext({ count: 1, ifLastRun: "r1", runId: "r2" });
+    check("failing all 3 times: the run still answers, frees its lock, and the team is alerted, with the runId",
+        second.invited?.length === 1 && !t.store.run.lockedUntil && t.store.run.result?.invited?.length === 1 &&
+        t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run (runId r2) finished, but its record wasn't kept")), t.log.lines);
+}
+{
+    // Keeping a refusal's record fails: only a warning (the console then says it didn't start, which is true)
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    t.store.recordRunRefused = async () => { throw new Error("injected: record failed"); };
+    const answer = await t.service.inviteNext({ count: 1, ifLastRun: "old-id", runId: "r9" });
+    check("a refusal whose record fails: the same answer, a warning, no alert",
+        answer.error?.startsWith("ifLastRun names a run") && t.log.lines.some((l) => l.startsWith("warn") && l.includes("record wasn't kept")) && !t.log.lines.some((l) => l.includes("INVITE_FAILED")), t.log.lines);
 }
 
 // --- One of the first N whose invite failed isn't overtaken by later sign-ups

@@ -178,9 +178,9 @@ async function scan(TableName) {
     return Items.map((item) => Object.fromEntries(Object.entries(item).map(([k, v]) => [k, v.N ?? v.S])));
 }
 
-// The invite-run row, read as the admin console will read it
-async function inviteRun() {
-    const { Item } = await ddb.send(new GetItemCommand({ TableName: process.env.COUNTERS_TABLE_NAME, Key: { key: { S: "invite-run" } }, ConsistentRead: true }));
+// The invite-run row, or a console start's own record (invite-run#<runId>), read as the admin console will read them
+async function inviteRun(key = "invite-run") {
+    const { Item } = await ddb.send(new GetItemCommand({ TableName: process.env.COUNTERS_TABLE_NAME, Key: { key: { S: key } }, ConsistentRead: true }));
     return Item ? Object.fromEntries(Object.entries(Item).map(([k, v]) => [k, v.N ?? v.S])) : null;
 }
 
@@ -200,10 +200,25 @@ function startInBackground(who, count, ifLastRun) {
     // Its own runId, so it can tell its run from another's on the row
     const event = { count, runId: randomUUID(), startedBy: who, ifLastRun };
     note(`${who}: started in the background: ${JSON.stringify(event)}`);
+    watch(who, event.runId);
     // Not awaited: like InvocationType "Event", the console gets no answer. The panel shows what the run answered, for checking.
     return inviteHandler(event, { getRemainingTimeInMillis: () => 900_000 })
         .then((answer) => note(`${who}: the run answered (the console never sees this): ${JSON.stringify(answer.error ? answer : { runId: answer.runId, invited: answer.invited?.length })}`))
         .catch((error) => note(`${who}: the run threw: ${error.message}`));
+}
+
+// What the console shows, found as README.md's "Inviting the next group" says: its own record, or
+// the row holding its runId, read every second for up to 90 seconds
+async function watch(who, runId) {
+    let going = false;
+    for (let i = 0; i < 90; i++) {
+        const [record, row] = [await inviteRun(`invite-run#${runId}`), await inviteRun()];
+        if (record?.finishedAt) return note(`${who}: the console shows: done, ${(() => { const r = JSON.parse(record.result); return r.error ?? `${r.invited.length} invited`; })()}`);
+        if (record?.refused) return note(`${who}: the console shows: didn't start: ${record.refused}`);
+        if (row?.runId === runId && !going) { going = true; note(`${who}: the console shows: going`); }
+        await new Promise((r) => setTimeout(r, 1000));
+    }
+    if (!going) note(`${who}: the console shows: didn't start (no trace after 90 seconds)`);
 }
 
 async function control(req, res, path) {
@@ -214,7 +229,7 @@ async function control(req, res, path) {
         const n = (key) => Number(counters.find((c) => c.key === key)?.n ?? 0);
         return send(res, 200, {
             settings, signups, mintFails: state.mintFails, mintSlow: state.mintSlow, apiDown: state.apiDown, lastInvite: state.lastInvite,
-            inviteRun: await inviteRun(), console: state.console.slice(-12),
+            inviteRun: await inviteRun(), console: state.console.slice(-30),
             codesMade: state.codesMade, keyReads: state.keyReads,
             counts: {
                 autoInvites: n("auto-invites"), emailsToday: n(`emails#${today}`), resendsToday: n(`resends#${today}`),

@@ -55,6 +55,8 @@ const NEEDS_TO_MINT_MS = 17_000, NEEDS_TO_SEND_MS = 8_000;
 // Lambda's longest timeout, 15 minutes) and a minute more
 const MAX_RUN_MS = 900_000, LOCK_SPARE_MS = 60_000;
 const RUN_ID = /^[A-Za-z0-9-]{1,100}$/;
+// How long a console start's record (invite-run#<runId>) is kept
+const RECORD_DAYS = 7;
 
 // Whether a send's error is about the person's address, so it counts against
 // them: SES refusing the request as invalid. lcw-back-end's errors never are: it
@@ -354,9 +356,10 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         for (let tries = 1; ; tries++) {
             try {
                 if (!(await store.finishRun(startToken, clock().toISOString(), result))) {
-                    // On a retry, the earlier try may have landed (its answer lost): only if the row says so
+                    // On a retry, the earlier try may have landed (its answer lost): only if the row says so,
+                    // with this answer (a lock freed by hand also sets finishedAt, with its own result)
                     const row = tries > 1 ? await store.getRun().catch(() => null) : null;
-                    if (row?.startToken === startToken && row.finishedAt) log.warn("A run's answer was recorded by an earlier try, whose answer was lost");
+                    if (row?.startToken === startToken && row.finishedAt && JSON.stringify(row.result) === JSON.stringify(result)) log.warn("A run's answer was recorded by an earlier try, whose answer was lost");
                     else log.error(`INVITE_FAILED: a run (runId ${runId}) finished, but its lock had been freed (by hand, or it lapsed) or another run had started, so its answer wasn't recorded${tries > 1 ? " (or an earlier try recorded it and a newer run has replaced it since)" : ""}; its invites went (RUNBOOK.md, "A run's lock was freed while it was going")`);
                 }
                 return;
@@ -368,6 +371,31 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
                 await wait(500 * tries);
             }
         }
+    }
+
+    // Keeps how a console start ended (invite-run#<runId>, store.mjs), so the console can find
+    // it after a newer run has replaced the invite-run row. A finished run's record is tried 3
+    // times, as without it the console may say the run didn't start, and the admin start
+    // another. A refusal's is tried once: without it, the console says it didn't start, which
+    // is true.
+    async function recordFinished(runId, run, result) {
+        const removeAt = epoch(clock()) + RECORD_DAYS * 86_400;
+        for (let tries = 1; ; tries++) {
+            try {
+                await store.recordRunFinished(runId, { ...run, finishedAt: clock().toISOString(), result }, removeAt);
+                return;
+            } catch (error) {
+                if (tries >= 3) {
+                    log.error(`INVITE_FAILED: a run (runId ${runId}) finished, but its record wasn't kept, so if a newer run has replaced it, the admin console may say it didn't start, though it ran (RUNBOOK.md, "A run the console says didn't start"):`, describeError(error));
+                    return;
+                }
+                await wait(500 * tries);
+            }
+        }
+    }
+    async function recordRefused(runId, error) {
+        await store.recordRunRefused(runId, clock().toISOString(), error, epoch(clock()) + RECORD_DAYS * 86_400)
+            .catch((e) => log.warn("A refused start's record wasn't kept, so the console will say it didn't start, after a while:", describeError(e)));
     }
 
     // "Invite the next N": invites the next `count` sign-ups in the queue,
@@ -391,7 +419,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         if (typeof dryRun !== "boolean") return { error: "dryRun must be true or false" };
         // A dry run needs nothing else; the rest only matter to a real run
         if (dryRun) return { dryRun: true, wouldInvite: await listNext(count) };
-        if (startedBy !== undefined && (typeof startedBy !== "string" || !startedBy.trim() || startedBy.trim().length > MAX.email)) {
+        if (startedBy !== undefined && (typeof startedBy !== "string" || startedBy.trim().length > MAX.email || !EMAIL.test(startedBy.trim()))) {
             return { error: "startedBy must be the email of whoever started the run" };
         }
         if (ifLastRun !== undefined && ifLastRun !== null && (typeof ifLastRun !== "string" || !ifLastRun || ifLastRun.length > 100)) {
@@ -437,12 +465,15 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
                 : (last?.lockedUntil && last.lockedUntil > now.toISOString()) || (last && last.runId === ifLastRun) || ifLastRun === undefined ? "going"
                 : last === null ? "none" : "since";
             log.warn(`A run of "invite the next N" (runId ${runId}) didn't start: ${{ going: "another run is going", repeat: "it repeats a start already made", since: "another run has started since the caller last looked", none: "ifLastRun names a run, but there's been none" }[why]}`);
-            return {
+            const answer = {
                 going: { error: "a run is already going" },
                 repeat: { error: "this run has already been started" },
                 since: { error: "another run has started since you last looked, so this one didn't start: check that run's result first" },
                 none: { error: "ifLastRun names a run, but there's been none: send null" }
             }[why];
+            // The console's own record of it; never for a repeat, whose record is the run that went
+            if (givenRunId !== undefined && why !== "repeat") await recordRefused(runId, answer.error);
+            return answer;
         }
 
         let results, failure;
@@ -451,7 +482,10 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         } catch (error) {
             failure = error;
         }
-        await finishRun(startToken, runId, failure ? { runId, error: `the run stopped: ${describeError(failure)}` } : results, lockedUntil);
+        const answer = failure ? { runId, error: `the run stopped: ${describeError(failure)}` } : results;
+        // The console's own record first, so it's there before the lock frees and a newer run can replace the row
+        if (givenRunId !== undefined) await recordFinished(runId, { startedAt: run.startedAt, startedBy: run.startedBy, count }, answer);
+        await finishRun(startToken, runId, answer, lockedUntil);
         if (failure) throw failure;
         return results;
     }
