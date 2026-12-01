@@ -354,8 +354,9 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         for (let tries = 1; ; tries++) {
             try {
                 if (!(await store.finishRun(startToken, clock().toISOString(), result))) {
-                    // On a retry, the earlier try may have landed (its answer lost), freeing the lock for the next run
-                    if (tries > 1) log.warn("A run's answer was probably recorded by an earlier try, whose answer was lost");
+                    // On a retry, the earlier try may have landed (its answer lost): only if the row says so
+                    const row = tries > 1 ? await store.getRun().catch(() => null) : null;
+                    if (row?.startToken === startToken && row.finishedAt) log.warn("A run's answer was recorded by an earlier try, whose answer was lost");
                     else log.error("INVITE_FAILED: a run finished, but its lock had been freed (by hand, or it lapsed) or another run had started, so its answer wasn't recorded; its invites went (RUNBOOK.md, \"A run's lock was freed while it was going\")");
                 }
                 return;
@@ -428,8 +429,12 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         if (!started) {
             // The row tells which check refused it; if it can't be read, it's taken to be the lock
             const last = await store.getRun().catch(() => undefined);
-            const why = last === undefined || (last?.lockedUntil && last.lockedUntil >= now.toISOString()) ? "going"
-                : last?.runId === runId ? "repeat" : ifLastRun === undefined ? "going" : last === null ? "none" : "since";
+            // A row holding this runId means a repeat of this start. A run that finished just after refusing
+            // this one still counts as going, if it's the one the caller saw.
+            const why = last === undefined ? "going"
+                : last?.runId === runId ? "repeat"
+                : (last?.lockedUntil && last.lockedUntil > now.toISOString()) || (last && last.runId === ifLastRun) || ifLastRun === undefined ? "going"
+                : last === null ? "none" : "since";
             log.warn(`A run of "invite the next N" didn't start: ${{ going: "another run is going", repeat: "it repeats a start already made", since: "another run has started since the caller last looked", none: "ifLastRun names a run, but there's been none" }[why]}`);
             return {
                 going: { error: "a run is already going" },

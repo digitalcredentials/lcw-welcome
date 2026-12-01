@@ -73,6 +73,18 @@ const scenarios = [
         // Only taking the run's lock or reading the queue may make the whole run fail; after that, it reports who failed instead
         mayThrow: (failed) => failed === "startRun" || failed === "listQueued",
         run: true
+    },
+    {
+        name: "\"invite the next 3\", as the admin console starts it",
+        config: { autoInviteLimit: 0 },
+        prepare: async (t) => { for (let i = 1; i <= 3; i++) await t.service.signUp(person(i), `10.0.0.${i}`); },
+        act: (t) => t.service.inviteNext({ count: 3, ifLastRun: t.store.run?.runId ?? null }),
+        // The admin runs it again; anyone stuck is picked up once 15 minutes have passed
+        recover: async (t) => { t.clock.advance(16 * MINUTE); await t.service.inviteNext({ count: 3, ifLastRun: t.store.run?.runId ?? null }); },
+        expect: Object.fromEntries([1, 2, 3].map((i) => [`p${i}@example.org`, { status: "invited", autoInvite: 0 }])),
+        // Only taking the run's lock or reading the queue may make the whole run fail; after that, it reports who failed instead
+        mayThrow: (failed) => failed === "startRun" || failed === "listQueued",
+        run: true
     }
 ];
 
