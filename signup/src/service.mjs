@@ -350,14 +350,14 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
     // Records a run's answer on the invite-run row and frees its lock. Tried 3
     // times, as it's safe to repeat: if it never lands, the lock holds until
     // lockedUntil and no run can start before then.
-    async function finishRun(startToken, result, lockedUntil) {
+    async function finishRun(startToken, runId, result, lockedUntil) {
         for (let tries = 1; ; tries++) {
             try {
                 if (!(await store.finishRun(startToken, clock().toISOString(), result))) {
                     // On a retry, the earlier try may have landed (its answer lost): only if the row says so
                     const row = tries > 1 ? await store.getRun().catch(() => null) : null;
                     if (row?.startToken === startToken && row.finishedAt) log.warn("A run's answer was recorded by an earlier try, whose answer was lost");
-                    else log.error("INVITE_FAILED: a run finished, but its lock had been freed (by hand, or it lapsed) or another run had started, so its answer wasn't recorded; its invites went (RUNBOOK.md, \"A run's lock was freed while it was going\")");
+                    else log.error(`INVITE_FAILED: a run (runId ${runId}) finished, but its lock had been freed (by hand, or it lapsed) or another run had started, so its answer wasn't recorded${tries > 1 ? " (or an earlier try recorded it and a newer run has replaced it since)" : ""}; its invites went (RUNBOOK.md, "A run's lock was freed while it was going")`);
                 }
                 return;
             } catch (error) {
@@ -389,6 +389,8 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         }
         // Only true or false: "true" sent as text (from a form, say) must not run for real
         if (typeof dryRun !== "boolean") return { error: "dryRun must be true or false" };
+        // A dry run needs nothing else; the rest only matter to a real run
+        if (dryRun) return { dryRun: true, wouldInvite: await listNext(count) };
         if (startedBy !== undefined && (typeof startedBy !== "string" || !startedBy.trim() || startedBy.trim().length > MAX.email)) {
             return { error: "startedBy must be the email of whoever started the run" };
         }
@@ -400,7 +402,6 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         if (givenRunId !== undefined && (typeof givenRunId !== "string" || !RUN_ID.test(givenRunId))) {
             return { error: "runId must be 1 to 100 letters, digits or hyphens" };
         }
-        if (dryRun) return { dryRun: true, wouldInvite: await listNext(count) };
         // Without either, a start Lambda held back until a short run had finished would then run too
         if (ifLastRun === undefined && !fromTerminal) {
             return { error: "send ifLastRun (the runId of the last run seen, or null), or fromTerminal: true" };
@@ -435,7 +436,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
                 : last?.runId === runId ? "repeat"
                 : (last?.lockedUntil && last.lockedUntil > now.toISOString()) || (last && last.runId === ifLastRun) || ifLastRun === undefined ? "going"
                 : last === null ? "none" : "since";
-            log.warn(`A run of "invite the next N" didn't start: ${{ going: "another run is going", repeat: "it repeats a start already made", since: "another run has started since the caller last looked", none: "ifLastRun names a run, but there's been none" }[why]}`);
+            log.warn(`A run of "invite the next N" (runId ${runId}) didn't start: ${{ going: "another run is going", repeat: "it repeats a start already made", since: "another run has started since the caller last looked", none: "ifLastRun names a run, but there's been none" }[why]}`);
             return {
                 going: { error: "a run is already going" },
                 repeat: { error: "this run has already been started" },
@@ -450,7 +451,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         } catch (error) {
             failure = error;
         }
-        await finishRun(startToken, failure ? { runId, error: `the run stopped: ${describeError(failure)}` } : results, lockedUntil);
+        await finishRun(startToken, runId, failure ? { runId, error: `the run stopped: ${describeError(failure)}` } : results, lockedUntil);
         if (failure) throw failure;
         return results;
     }
