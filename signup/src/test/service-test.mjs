@@ -435,27 +435,42 @@ for (const what of ["mintCode", "sendEmail"]) {
     check("with ifLastRun, and the row can't be read: \"a run is already going\"", (await t.service.inviteNext({ count: 1, ifLastRun: "older" })).error === "a run is already going");
 }
 {
-    // Taking the lock fails though it landed, and freeing it fails too: the team is told it may be held until lockedUntil
+    // Taking the lock fails, and freeing it doesn't land: the team is told how to check, with the runId
     const t = setup({ autoInviteLimit: 0 });
     await t.signUp(person(1));
-    const realStart = t.store.startRun;
-    t.store.startRun = async (run) => { await realStart(run); throw new Error("injected: startRun's answer was lost"); };
-    t.store.finishRun = async () => { throw new Error("injected: finishRun failed"); };
-    try { await t.service.inviteNext({ count: 1 }); } catch { /* expected */ }
-    const held = t.store.run;
-    check("taking the lock (it landed) and freeing it both fail: INVITE_FAILED names the runId and until when",
-        t.log.lines.some((l) => l.startsWith(`error INVITE_FAILED: a run couldn't start, and its lock (runId ${held.runId}) may be held until ${held.lockedUntil}`)), t.log.lines);
-    // The start didn't land, and the cleanup finds the row is another run's: the lock wasn't taken, so only a warning
-    t.clock.set(new Date(Date.parse(held.lockedUntil) + 1).toISOString());   // the held lock has lapsed
     t.store.startRun = async () => { throw new Error("injected: startRun failed"); };
+    t.store.finishRun = async () => { throw new Error("injected: finishRun failed"); };
+    try { await t.service.inviteNext({ count: 1, runId: "run-x" }); } catch { /* expected */ }
     t.store.finishRun = async () => false;
-    try { await t.service.inviteNext({ count: 1 }); } catch { /* expected */ }
-    check("...but when the row is another run's, it only warns that the lock wasn't taken",
-        t.log.lines.filter((l) => l.includes("may be held until")).length === 1 && t.log.lines.some((l) => l.startsWith("warn") && l.includes("lock wasn't taken")));
-    // ...and when the row can't be read, it may be held, so it alerts
-    t.store.getRun = async () => { throw new Error("injected"); };
-    try { await t.service.inviteNext({ count: 1 }); } catch { /* expected */ }
-    check("...and when the row can't be read, it alerts", t.log.lines.filter((l) => l.includes("may be held until")).length === 2);
+    try { await t.service.inviteNext({ count: 1, runId: "run-y" }); } catch { /* expected */ }
+    check("taking the lock fails and freeing it doesn't land (throws, or finds nothing to free): INVITE_FAILED names the runId and until when",
+        ["run-x", "run-y"].every((id) => t.log.lines.some((l) => l.startsWith(`error INVITE_FAILED: a run couldn't start (runId ${id}). If its lock was taken even so, no run can start until 2026-12-15T15:16`))), t.log.lines);
+}
+{
+    // A repeat of the same start (same runId), whose start throws, can't record over the run that went
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    const first = await t.service.inviteNext({ count: 1, ifLastRun: null, runId: "console-run" });
+    const realStart = t.store.startRun;
+    t.store.startRun = async (run) => { await realStart(run); throw new Error("injected: startRun timed out"); };
+    try { await t.service.inviteNext({ count: 1, ifLastRun: null, runId: "console-run" }); } catch { /* expected */ }
+    check("a repeated start that throws leaves the run that went, and its answer, alone", t.store.run.runId === "console-run" && t.store.run.result.invited?.join() === "p1@example.org" && first.invited.length === 1, t.store.run);
+}
+{
+    // A lock freed by hand while its run was going: the run's answer isn't recorded over what came after
+    const t = setup({ autoInviteLimit: 0 });
+    for (let i = 1; i <= 2; i++) await t.signUp(person(i));
+    const realList = t.store.listQueued;
+    t.store.listQueued = async (...args) => { delete t.store.run.lockedUntil; return realList(...args); };   // freed by hand meanwhile
+    await t.service.inviteNext({ count: 1, fromTerminal: true });
+    check("a run whose lock was freed by hand meanwhile: its answer isn't recorded, and the alert says so",
+        t.store.run.result === undefined && t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run finished, but its lock had been freed")));
+}
+{
+    // ifLastRun names a run, but there's been none
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    check("ifLastRun naming a run when there's been none: says so", (await t.service.inviteNext({ count: 1, ifLastRun: "old-id" })).error?.startsWith("ifLastRun names a run, but there's been none"));
 }
 
 // --- One of the first N whose invite failed isn't overtaken by later sign-ups

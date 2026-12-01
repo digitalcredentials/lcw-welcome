@@ -161,6 +161,17 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     check("...and the run invites the next person", run.invited.includes("p2@example.org"));
 }
 
+// --- Two runs that both get past the lock (one freed by hand while a run was going, say):
+// the claims on each row still invite each person once
+{
+    const t = await setup("bypass", { autoInviteLimit: 0 });
+    for (let i = 1; i <= 12; i++) { t.clock.advance(1000); await t.service.signUp(person(i), `10.0.10.${i}`); }
+    t.store.startRun = async () => true;
+    const [a, b] = await Promise.all([t.service.inviteNext({ count: 6 }), t.service.inviteNext({ count: 6 })]);
+    const to = t.sendEmail.sent.map((m) => m.to), both = a.invited.concat(b.invited);
+    check("two runs past the lock: nobody invited or emailed twice", new Set(to).size === to.length && new Set(both).size === both.length && to.length === both.length && both.length >= 6, { a, b });
+}
+
 // --- An invite taken over once stale: the slow one can't undo or finish it
 {
     const t = await setup("owner", { autoInviteLimit: 0 });
@@ -254,27 +265,28 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     check("no run yet: getRun answers null", (await t.store.getRun()) === null);
     // Ten starts at once, each straight to the store: exactly one takes the lock
     const starts = await Promise.all(Array.from({ length: 10 }, (_, i) => t.store.startRun({
-        runId: `run-${i}`, startedAt: "2026-12-15T15:00:00.000Z", count: 3, lockedUntil: "2026-12-15T15:16:00.000Z", startedBy: `admin${i}@dcc.example`
+        runId: `run-${i}`, startToken: `token-${i}`, startedAt: "2026-12-15T15:00:00.000Z", count: 3, lockedUntil: "2026-12-15T15:16:00.000Z", startedBy: `admin${i}@dcc.example`
     })));
     const winner = starts.indexOf(true);
     check("ten starts at once: exactly one takes the lock", starts.filter(Boolean).length === 1, starts);
     let run = await t.store.getRun();
     check("...and the row is that one's: runId, startedAt, startedBy, count, lockedUntil", run.runId === `run-${winner}` && run.startedBy === `admin${winner}@dcc.example` && run.count === 3 && run.lockedUntil === "2026-12-15T15:16:00.000Z" && run.startedAt === "2026-12-15T15:00:00.000Z", run);
     check("a start before lockedUntil is refused", !(await t.store.startRun({ runId: "x", startedAt: "2026-12-15T15:15:59.999Z", count: 1, lockedUntil: "2026-12-15T15:31:00.000Z" })));
-    check("finishRun by another runId is refused, and the lock holds", !(await t.store.finishRun("x", "2026-12-15T15:01:00.000Z", {})) && (await t.store.getRun()).lockedUntil);
-    check("finishRun by its own runId lands", await t.store.finishRun(`run-${winner}`, "2026-12-15T15:02:00.000Z", { runId: `run-${winner}`, invited: ["p1@example.org"], capReached: false }));
+    check("finishRun with another start's token is refused, and the lock holds", !(await t.store.finishRun("token-x", "2026-12-15T15:01:00.000Z", {})) && (await t.store.getRun()).lockedUntil);
+    check("finishRun with its own start's token lands", await t.store.finishRun(`token-${winner}`, "2026-12-15T15:02:00.000Z", { runId: `run-${winner}`, invited: ["p1@example.org"], capReached: false }));
+    check("...once: again, with the lock already freed, it's refused and the answer kept", !(await t.store.finishRun(`token-${winner}`, "2026-12-15T15:03:00.000Z", { error: "x" })) && (await t.store.getRun()).result.invited?.length === 1);
     run = await t.store.getRun();
     check("...recording finishedAt and the answer (parsed back), and freeing the lock", run.finishedAt === "2026-12-15T15:02:00.000Z" && run.result.invited[0] === "p1@example.org" && run.result.capReached === false && run.lockedUntil === undefined, run);
-    check("ifLastRun naming another run is refused", !(await t.store.startRun({ runId: "y", startedAt: "2026-12-15T15:03:00.000Z", count: 1, lockedUntil: "2026-12-15T15:19:00.000Z", ifLastRun: "run-other" })));
-    check("ifLastRun null (\"I saw no run\") is refused once there's been one", !(await t.store.startRun({ runId: "y", startedAt: "2026-12-15T15:03:00.000Z", count: 1, lockedUntil: "2026-12-15T15:19:00.000Z", ifLastRun: null })));
-    check("ifLastRun naming the last run lands", await t.store.startRun({ runId: "z", startedAt: "2026-12-15T15:03:00.000Z", count: 2, lockedUntil: "2026-12-15T15:19:00.000Z", ifLastRun: `run-${winner}` }));
+    check("ifLastRun naming another run is refused", !(await t.store.startRun({ runId: "y", startToken: "ty", startedAt: "2026-12-15T15:03:00.000Z", count: 1, lockedUntil: "2026-12-15T15:19:00.000Z", ifLastRun: "run-other" })));
+    check("ifLastRun null (\"I saw no run\") is refused once there's been one", !(await t.store.startRun({ runId: "y", startToken: "ty", startedAt: "2026-12-15T15:03:00.000Z", count: 1, lockedUntil: "2026-12-15T15:19:00.000Z", ifLastRun: null })));
+    check("ifLastRun naming the last run lands", await t.store.startRun({ runId: "z", startToken: "tz", startedAt: "2026-12-15T15:03:00.000Z", count: 2, lockedUntil: "2026-12-15T15:19:00.000Z", ifLastRun: `run-${winner}` }));
     run = await t.store.getRun();
     check("...replacing the row: no startedBy (none given), no finishedAt or result left from the last run", run.runId === "z" && run.startedBy === undefined && run.finishedAt === undefined && run.result === undefined && run.count === 2, run);
-    check("a start with the runId the row holds is refused (a repeat of the same start)", !(await t.store.startRun({ runId: "z", startedAt: "2026-12-15T15:19:00.001Z", count: 1, lockedUntil: "2026-12-15T15:35:00.000Z" })));
-    check("a lock past lockedUntil (a run cut off) lapses: the next start lands", await t.store.startRun({ runId: "after", startedAt: "2026-12-15T15:19:00.001Z", count: 1, lockedUntil: "2026-12-15T15:35:00.000Z" }));
+    check("a start with the runId the row holds is refused (a repeat of the same start)", !(await t.store.startRun({ runId: "z", startToken: "tz2", startedAt: "2026-12-15T15:19:00.001Z", count: 1, lockedUntil: "2026-12-15T15:35:00.000Z" })));
+    check("a lock past lockedUntil (a run cut off) lapses: the next start lands", await t.store.startRun({ runId: "after", startToken: "tafter", startedAt: "2026-12-15T15:19:00.001Z", count: 1, lockedUntil: "2026-12-15T15:35:00.000Z" }));
     const rawRow = (await client.send(new GetItemCommand({ TableName: t.countersTable, Key: { key: { S: "invite-run" } } }))).Item;
     check("the row has no removeAt, so DynamoDB's TTL never deletes it", rawRow && rawRow.removeAt === undefined);
-    await t.store.finishRun("after", "2026-12-15T15:20:00.000Z", { runId: "after" });
+    await t.store.finishRun("tafter", "2026-12-15T15:20:00.000Z", { runId: "after" });
 
     // Through the service: two runs at once, then a start held back until the first had finished
     t.clock.set("2026-12-15T16:00:00.000Z");
@@ -304,11 +316,11 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     const badBy = await handler({ count: 1, startedBy: 42 }, context);
     const badIf = await handler({ count: 1, ifLastRun: 7 }, context);
     const store = dynamoStore({ client, ...tables });
-    await store.startRun({ runId: "last", startedAt: "2026-01-01T00:00:00.000Z", count: 1, lockedUntil: "2026-01-01T00:16:00.000Z" });
-    await store.finishRun("last", "2026-01-01T00:01:00.000Z", { runId: "last" });
+    await store.startRun({ runId: "last", startToken: "tlast", startedAt: "2026-01-01T00:00:00.000Z", count: 1, lockedUntil: "2026-01-01T00:16:00.000Z" });
+    await store.finishRun("tlast", "2026-01-01T00:01:00.000Z", { runId: "last" });
     const stale = await handler({ count: 1, ifLastRun: "older", startedBy: "admin@dcc.example" }, context);
     const noneSeen = await handler({ count: 1, ifLastRun: null }, context);
-    await store.startRun({ runId: "going", startedAt: new Date().toISOString(), count: 1, lockedUntil: new Date(Date.now() + 600_000).toISOString(), startedBy: "other@dcc.example" });
+    await store.startRun({ runId: "going", startToken: "tgoing", startedAt: new Date().toISOString(), count: 1, lockedUntil: new Date(Date.now() + 600_000).toISOString(), startedBy: "other@dcc.example" });
     const going = await handler({ count: 1, startedBy: "admin@dcc.example", fromTerminal: true }, context);
     const neither = await handler({ count: 1 }, context);
     const badId = await handler({ count: 1, ifLastRun: null, runId: "no spaces allowed" }, context);
@@ -324,7 +336,7 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     check("while a run is going: \"a run is already going\", and the row is still that run's", going.error === "a run is already going" && (await store.getRun()).startedBy === "other@dcc.example", going);
 }
 
-for (const suffix of ["burst", "double", "ip", "cap", "order", "stuck", "owner", "unmark", "mark", "failed", "run", "handler", "race"]) {
+for (const suffix of ["burst", "double", "ip", "cap", "order", "stuck", "owner", "unmark", "mark", "failed", "run", "handler", "race", "bypass"]) {
     for (const name of [`signups-${suffix}`, `counters-${suffix}`]) await client.send(new DeleteTableCommand({ TableName: name }));
 }
 done();

@@ -71,15 +71,15 @@ export function memoryStore() {
         // The invite-run row
         get run() { return run; },
         set run(value) { run = value; },
-        async startRun({ runId, startedAt, startedBy, count, lockedUntil, ifLastRun }) {
+        async startRun({ runId, startToken, startedAt, startedBy, count, lockedUntil, ifLastRun }) {
             if (run?.lockedUntil && !(run.lockedUntil < startedAt)) return false;
             if (ifLastRun !== undefined && (run?.runId ?? null) !== ifLastRun) return false;
             if (run?.runId === runId) return false;
-            run = { key: "invite-run", runId, startedAt, count, lockedUntil, ...(startedBy && { startedBy }) };
+            run = { key: "invite-run", runId, startToken, startedAt, count, lockedUntil, ...(startedBy && { startedBy }) };
             return true;
         },
-        async finishRun(runId, finishedAt, result) {
-            if (run?.runId !== runId) return false;
+        async finishRun(startToken, finishedAt, result) {
+            if (run?.startToken !== startToken || !run.lockedUntil) return false;
             delete run.lockedUntil;
             Object.assign(run, { finishedAt, result: JSON.parse(JSON.stringify(result)) });
             return true;

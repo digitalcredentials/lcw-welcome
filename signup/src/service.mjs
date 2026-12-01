@@ -350,13 +350,13 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
     // Records a run's answer on the invite-run row and frees its lock. Tried 3
     // times, as it's safe to repeat: if it never lands, the lock holds until
     // lockedUntil and no run can start before then.
-    async function finishRun(runId, result, lockedUntil) {
+    async function finishRun(startToken, result, lockedUntil) {
         for (let tries = 1; ; tries++) {
             try {
-                if (!(await store.finishRun(runId, clock().toISOString(), result))) {
+                if (!(await store.finishRun(startToken, clock().toISOString(), result))) {
                     // On a retry, the earlier try may have landed (its answer lost), freeing the lock for the next run
                     if (tries > 1) log.warn("A run's answer was probably recorded by an earlier try, whose answer was lost");
-                    else log.error("INVITE_FAILED: a run's answer wasn't recorded, as another run had taken over its lock");
+                    else log.error("INVITE_FAILED: a run finished, but its lock had been freed (by hand, or it lapsed) or another run had started, so its answer wasn't recorded; its invites went (RUNBOOK.md, \"A run's lock was freed while it was going\")");
                 }
                 return;
             } catch (error) {
@@ -410,35 +410,32 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         // Held past the function's timeout (at most 15 minutes), so a run cut off by it
         // still holds the lock until it has surely stopped
         const lockedUntil = new Date(now.getTime() + Math.min(timeLeft(), MAX_RUN_MS) + LOCK_SPARE_MS).toISOString();
-        const run = { runId, startedAt: now.toISOString(), startedBy: startedBy?.trim(), count, lockedUntil, ifLastRun };
+        // This start's own token: only it can finish or free the row, so a repeat of the same start
+        // (the same runId, delivered twice) can never record over the run that went
+        const startToken = randomUUID();
+        const run = { runId, startToken, startedAt: now.toISOString(), startedBy: startedBy?.trim(), count, lockedUntil, ifLastRun };
         let started;
         try {
             started = await store.startRun(run);
         } catch (error) {
-            // The lock may have been taken even so (the write landed, its answer was lost): free it if so
-            // If that fails, and the row may hold this run's lock, say so. If the row is another run's,
-            // the lock wasn't taken (the start's write could still land late, which is rare).
-            const freed = await store.finishRun(runId, clock().toISOString(), { runId, error: "the run couldn't start" }).catch(() => false);
-            if (!freed) {
-                const row = await store.getRun().catch(() => undefined);
-                if (row === undefined || row?.runId === runId) {
-                    log.error(`INVITE_FAILED: a run couldn't start, and its lock (runId ${runId}) may be held until ${lockedUntil} (RUNBOOK.md, "A run shown as going")`);
-                } else {
-                    log.warn("A run couldn't start; its lock wasn't taken");
-                }
-            }
+            // The lock may have been taken even so (the write landed, its answer was lost): free it if so.
+            // If that doesn't free it, it may not have been taken, or its write may still land, so it can't
+            // be told: say how to check.
+            const freed = await store.finishRun(startToken, clock().toISOString(), { runId, error: "the run couldn't start" }).catch(() => false);
+            if (!freed) log.error(`INVITE_FAILED: a run couldn't start (runId ${runId}). If its lock was taken even so, no run can start until ${lockedUntil} (RUNBOOK.md, "A run shown as going")`);
             throw error;
         }
         if (!started) {
             // The row tells which check refused it; if it can't be read, it's taken to be the lock
             const last = await store.getRun().catch(() => undefined);
             const why = last === undefined || (last?.lockedUntil && last.lockedUntil >= now.toISOString()) ? "going"
-                : last?.runId === runId ? "repeat" : ifLastRun === undefined ? "going" : "since";
-            log.warn(`A run of "invite the next N" didn't start: ${{ going: "another run is going", repeat: "it repeats a start already made", since: "another run has started since the caller last looked" }[why]}`);
+                : last?.runId === runId ? "repeat" : ifLastRun === undefined ? "going" : last === null ? "none" : "since";
+            log.warn(`A run of "invite the next N" didn't start: ${{ going: "another run is going", repeat: "it repeats a start already made", since: "another run has started since the caller last looked", none: "ifLastRun names a run, but there's been none" }[why]}`);
             return {
                 going: { error: "a run is already going" },
                 repeat: { error: "this run has already been started" },
-                since: { error: "another run has started since you last looked, so this one didn't start: check that run's result first" }
+                since: { error: "another run has started since you last looked, so this one didn't start: check that run's result first" },
+                none: { error: "ifLastRun names a run, but there's been none: send null" }
             }[why];
         }
 
@@ -448,7 +445,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         } catch (error) {
             failure = error;
         }
-        await finishRun(runId, failure ? { runId, error: `the run stopped: ${describeError(failure)}` } : results, lockedUntil);
+        await finishRun(startToken, failure ? { runId, error: `the run stopped: ${describeError(failure)}` } : results, lockedUntil);
         if (failure) throw failure;
         return results;
     }
