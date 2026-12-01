@@ -51,6 +51,9 @@ const UNDECIDED_AFTER_MS = 35_000;
 // putting it back can take a little longer; if the function is cut off then,
 // the claim goes stale and the invite can be finished later.
 const NEEDS_TO_MINT_MS = 17_000, NEEDS_TO_SEND_MS = 8_000;
+// A run of "invite the next N" holds its lock for the time it has left (at most
+// Lambda's longest timeout, 15 minutes) and a minute more
+const MAX_RUN_MS = 900_000, LOCK_SPARE_MS = 60_000;
 
 // Whether a send's error is about the person's address, so it counts against
 // them: SES refusing the request as invalid. lcw-back-end's errors never are: it
@@ -114,7 +117,7 @@ export function configFromEnv(env = process.env) {
     };
 }
 
-export function makeService({ store, mintCode, sendEmail, config, log = console, clock = () => new Date() }) {
+export function makeService({ store, mintCode, sendEmail, config, log = console, clock = () => new Date(), wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) }) {
     // Takes one email from today's cap; false, with the alert line logged, when it's used up
     async function takeEmail(now) {
         const tomorrowPlusOne = new Date(now.getTime() + 2 * 86_400_000);
@@ -334,22 +337,94 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         return ok;
     }
 
-    // Invites the next `count` sign-ups in the queue, oldest first. With
-    // dryRun, sends nothing and answers who would be invited. Stops early
-    // (stoppedEarly) if the time left, from timeLeft(), runs low, and
-    // (stoppedOnFailures) after FAILURES_IN_A_ROW failures in a row.
-    async function inviteNext({ count, dryRun = false, timeLeft = () => Infinity } = {}) {
+    // The next `count` sign-ups in the queue, oldest first
+    async function listNext(count) {
+        const now = clock();
+        // Leaves out a brand-new sign-up whose own request is still deciding its first-N place (and may invite it)
+        const queued = (await store.listQueued(count, staleBefore(now)))
+            .filter((r) => !(r.status === "queued" && r.autoInvite === undefined && Date.parse(r.signedUpAt) > now.getTime() - UNDECIDED_AFTER_MS));
+        return queued.map(({ email, name, organization, signedUpAt }) => ({ email, name, organization, signedUpAt }));
+    }
+
+    // Records a run's answer on the invite-run row and frees its lock. Tried 3
+    // times, as it's safe to repeat: if it never lands, the lock holds until
+    // lockedUntil and no run can start before then.
+    async function finishRun(runId, result, lockedUntil) {
+        for (let tries = 1; ; tries++) {
+            try {
+                if (!(await store.finishRun(runId, clock().toISOString(), result))) {
+                    log.error("INVITE_FAILED: a run's answer wasn't recorded, as another run had taken over its lock");
+                }
+                return;
+            } catch (error) {
+                if (tries >= 3) {
+                    log.error(`INVITE_FAILED: a run's answer wasn't recorded, so the admin console shows it as going, and no run can start, until ${lockedUntil} (RUNBOOK.md, "A run shown as going"):`, describeError(error));
+                    return;
+                }
+                await wait(500 * tries);
+            }
+        }
+    }
+
+    // "Invite the next N": invites the next `count` sign-ups in the queue,
+    // oldest first. With dryRun, sends nothing and answers who would be invited.
+    // Otherwise only one run goes at a time (the invite-run row's lock, store.mjs),
+    // and the run and its answer are kept there for the admin console. startedBy
+    // (the admin's email) is kept with it. With ifLastRun (the runId of the last
+    // run the caller saw, or null if it saw none), it only starts if no other run
+    // has started since. Stops early (stoppedEarly) if the time left, from
+    // timeLeft(), runs low, and (stoppedOnFailures) after FAILURES_IN_A_ROW
+    // failures in a row.
+    async function inviteNext({ count, dryRun = false, startedBy, ifLastRun, timeLeft = () => Infinity } = {}) {
         if (!Number.isInteger(count) || count < 1 || count > config.maxBatch) {
             return { error: `count must be a whole number from 1 to ${config.maxBatch}` };
         }
         // Only true or false: "true" sent as text (from a form, say) must not run for real
         if (typeof dryRun !== "boolean") return { error: "dryRun must be true or false" };
+        if (startedBy !== undefined && (typeof startedBy !== "string" || !startedBy.trim() || startedBy.length > MAX.email)) {
+            return { error: "startedBy must be the email of whoever started the run" };
+        }
+        if (ifLastRun !== undefined && ifLastRun !== null && (typeof ifLastRun !== "string" || !ifLastRun || ifLastRun.length > 100)) {
+            return { error: "ifLastRun must be the runId of the last run, or null if there's been none" };
+        }
+        if (dryRun) return { dryRun: true, wouldInvite: await listNext(count) };
+
         const now = clock();
-        // Leaves out a brand-new sign-up whose own request is still deciding its first-N place (and may invite it)
-        const queued = (await store.listQueued(count, staleBefore(now)))
-            .filter((r) => !(r.status === "queued" && r.autoInvite === undefined && Date.parse(r.signedUpAt) > now.getTime() - UNDECIDED_AFTER_MS));
-        const people = queued.map(({ email, name, organization, signedUpAt }) => ({ email, name, organization, signedUpAt }));
-        if (dryRun) return { dryRun: true, wouldInvite: people };
+        const runId = randomUUID();
+        // Held past the function's timeout (at most 15 minutes), so a run cut off by it
+        // still holds the lock until it has surely stopped
+        const lockedUntil = new Date(now.getTime() + Math.min(timeLeft(), MAX_RUN_MS) + LOCK_SPARE_MS).toISOString();
+        const run = { runId, startedAt: now.toISOString(), startedBy: startedBy?.trim(), count, lockedUntil, ifLastRun };
+        let started;
+        try {
+            started = await store.startRun(run);
+        } catch (error) {
+            // The lock may have been taken even so (the write landed, its answer was lost): free it if so
+            await store.finishRun(runId, clock().toISOString(), { error: "the run couldn't start" }).catch(() => {});
+            throw error;
+        }
+        if (!started) {
+            const last = await store.getRun().catch(() => null);
+            const going = Boolean(last?.lockedUntil) && last.lockedUntil >= now.toISOString();
+            log.warn(`A run of "invite the next N" didn't start: ${going ? "another run is going" : "another run has started since the caller last looked"}`);
+            return going
+                ? { error: "a run is already going" }
+                : { error: "another run has started since you last looked, so this one didn't start: check that run's result first" };
+        }
+
+        let results, failure;
+        try {
+            results = { runId, ...(await invitePeople(await listNext(count), timeLeft)) };
+        } catch (error) {
+            failure = error;
+        }
+        await finishRun(runId, failure ? { runId, error: `the run stopped: ${describeError(failure)}` } : results, lockedUntil);
+        if (failure) throw failure;
+        return results;
+    }
+
+    // Invites each of `people` in turn, as inviteNext above says
+    async function invitePeople(people, timeLeft) {
         const results = { invited: [], skipped: [], failed: [], capReached: false, stoppedEarly: false, stoppedOnFailures: false };
         let failedInARow = 0;
         for (const [i, person] of people.entries()) {

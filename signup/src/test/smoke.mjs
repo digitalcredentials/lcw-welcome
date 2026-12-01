@@ -20,7 +20,7 @@ import { createServer } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, normalize, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DynamoDBClient, CreateTableCommand, DeleteTableCommand, ListTablesCommand, ScanCommand } from "@aws-sdk/client-dynamodb";
+import { DynamoDBClient, CreateTableCommand, DeleteTableCommand, ListTablesCommand, ScanCommand, GetItemCommand } from "@aws-sdk/client-dynamodb";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const PAGE_PORT = 4600, FAKES_PORT = 4601, API_PORT = 4602, DDB_PORT = 8765;
@@ -51,7 +51,7 @@ Object.assign(process.env, settings, {
 });
 
 // --- What the control panel shows and changes
-const state = { outbox: [], log: [], codesMade: 0, keyReads: 0, mintFails: false, apiDown: false, lastInvite: null };
+const state = { outbox: [], log: [], codesMade: 0, keyReads: 0, mintFails: false, mintSlow: false, apiDown: false, lastInvite: null, console: [] };
 for (const level of ["log", "warn", "error"]) {
     const original = console[level].bind(console);
     console[level] = (...parts) => {
@@ -121,6 +121,8 @@ createServer(async (req, res) => {
     if (req.method === "POST" && req.url === "/registration-codes") {
         if (req.headers["x-api-key"] !== FAKE_KEY) return send(res, 401, { message: "Unauthorized" });
         if (state.mintFails) return send(res, 500, { message: "Internal server error" });
+        // Slow, so a run started in the background shows as going for a while
+        if (state.mintSlow) await new Promise((r) => setTimeout(r, 3000));
         const { issuedTo } = JSON.parse(body);
         if (typeof issuedTo !== "string" || !issuedTo) return send(res, 400, { message: "issuedTo is required" });
         const code = `LCW-SMOKE-${String(++state.codesMade).padStart(4, "0")}`;
@@ -175,6 +177,33 @@ async function scan(TableName) {
     return Items.map((item) => Object.fromEntries(Object.entries(item).map(([k, v]) => [k, v.N ?? v.S])));
 }
 
+// The invite-run row, read as the admin console will read it
+async function inviteRun() {
+    const { Item } = await ddb.send(new GetItemCommand({ TableName: process.env.COUNTERS_TABLE_NAME, Key: { key: { S: "invite-run" } }, ConsistentRead: true }));
+    return Item ? Object.fromEntries(Object.entries(Item).map(([k, v]) => [k, v.N ?? v.S])) : null;
+}
+
+// What the admin console will do for "Invite the next N" (lcw-admin-back-end#5): read the row, refuse
+// while a run is going, then start the run in the background with ifLastRun and not wait for it.
+// `who` stands for the signed-in admin. Each step is listed in the panel's "Admin console" log.
+function note(line) { state.console.push({ at: new Date().toISOString(), line }); }
+async function consoleCheck(who) {
+    const run = await inviteRun();
+    if (run?.lockedUntil && run.lockedUntil > new Date().toISOString()) {
+        note(`${who}: the console refuses: a run is going (started ${run.startedAt}${run.startedBy ? " by " + run.startedBy : ""})`);
+        return null;
+    }
+    return { ifLastRun: run?.runId ?? null };
+}
+function startInBackground(who, count, ifLastRun) {
+    const event = { count, startedBy: who, ifLastRun };
+    note(`${who}: started in the background: ${JSON.stringify(event)}`);
+    // Not awaited: like InvocationType "Event", the console gets no answer. The panel shows what the run answered, for checking.
+    return inviteHandler(event, { getRemainingTimeInMillis: () => 900_000 })
+        .then((answer) => note(`${who}: the run answered (the console never sees this): ${JSON.stringify(answer.error ? answer : { runId: answer.runId, invited: answer.invited?.length })}`))
+        .catch((error) => note(`${who}: the run threw: ${error.message}`));
+}
+
 async function control(req, res, path) {
     if (path === "/_smoke/state") {
         const signups = (await scan(process.env.SIGNUPS_TABLE_NAME)).sort((a, b) => a.signedUpAt.localeCompare(b.signedUpAt));
@@ -182,7 +211,8 @@ async function control(req, res, path) {
         const today = new Date().toISOString().slice(0, 10), hour = new Date().toISOString().slice(0, 13);
         const n = (key) => Number(counters.find((c) => c.key === key)?.n ?? 0);
         return send(res, 200, {
-            settings, signups, mintFails: state.mintFails, apiDown: state.apiDown, lastInvite: state.lastInvite,
+            settings, signups, mintFails: state.mintFails, mintSlow: state.mintSlow, apiDown: state.apiDown, lastInvite: state.lastInvite,
+            inviteRun: await inviteRun(), console: state.console.slice(-12),
             codesMade: state.codesMade, keyReads: state.keyReads,
             counts: {
                 autoInvites: n("auto-invites"), emailsToday: n(`emails#${today}`), resendsToday: n(`resends#${today}`),
@@ -204,11 +234,32 @@ async function control(req, res, path) {
                 state.lastInvite = { event, threw: error.message };
             }
         }
+        const count = Number(form.get("count"));
+        // One admin, as the console will do it
+        if (path === "/_smoke/console") {
+            const ok = await consoleCheck("admin@smoke.test");
+            if (ok) startInBackground("admin@smoke.test", count, ok.ifLastRun);
+        }
+        // Two admins click at the same moment: both consoles read the row before either run starts
+        if (path === "/_smoke/console-twice") {
+            const [a, b] = [await consoleCheck("admin-a@smoke.test"), await consoleCheck("admin-b@smoke.test")];
+            if (a) startInBackground("admin-a@smoke.test", count, a.ifLastRun);
+            if (b) startInBackground("admin-b@smoke.test", count, b.ifLastRun);
+        }
+        // The same, but Lambda holds the second start back until the first run has finished (it runs one at a time)
+        if (path === "/_smoke/console-held") {
+            const [a, b] = [await consoleCheck("admin-a@smoke.test"), await consoleCheck("admin-b@smoke.test")];
+            if (a && b) {
+                note("admin-b@smoke.test: Lambda holds this start back until admin-a's run has finished");
+                startInBackground("admin-a@smoke.test", count, a.ifLastRun).then(() => startInBackground("admin-b@smoke.test", count, b.ifLastRun));
+            }
+        }
+        if (path === "/_smoke/slow") state.mintSlow = !state.mintSlow;
         if (path === "/_smoke/mint") state.mintFails = !state.mintFails;
         if (path === "/_smoke/api") state.apiDown = !state.apiDown;
         if (path === "/_smoke/reset") {
             await freshTables();
-            Object.assign(state, { outbox: [], log: [], codesMade: 0, mintFails: false, apiDown: false, lastInvite: null });
+            Object.assign(state, { outbox: [], log: [], codesMade: 0, mintFails: false, mintSlow: false, apiDown: false, lastInvite: null, console: [] });
         }
         return res.writeHead(303, { Location: "/_smoke" }).end();
     }
@@ -271,12 +322,18 @@ pre{white-space:pre-wrap;margin:0}
 <div>Nothing here is sent anywhere. The page is at <a href="/" target="_blank">localhost:${PAGE_PORT}</a>. This panel updates by itself.</div>
 <h2>Counts</h2><div class="box counts" id="counts"></div>
 <h2>Admin and failure buttons</h2><div class="box">
-<form method="post" action="/_smoke/invite">Invite the next <input type="number" name="count" value="1" min="1" max="100">
+<form method="post" action="/_smoke/invite">From a terminal (waits for the answer): invite the next <input type="number" name="count" value="1" min="1" max="100">
 <button name="dryRun" value="1">Dry run (who would be invited)</button> <button>Invite them</button></form><br>
+<form method="post" action="/_smoke/console">As the admin console (in the background): invite the next <input type="number" name="count" value="2" min="1" max="100">
+<button>Start</button> <button formaction="/_smoke/console-twice">Two admins click at once</button>
+<button formaction="/_smoke/console-held">Two admins click at once, and Lambda holds the second back</button></form><br>
+<form method="post" action="/_smoke/slow"><button id="slow"></button></form>
 <form method="post" action="/_smoke/mint"><button id="mint"></button></form>
 <form method="post" action="/_smoke/api"><button id="api"></button></form>
 <form method="post" action="/_smoke/reset" onsubmit="return confirm('Wipe the tables, emails and log, and start again?')"><button>Reset everything</button></form>
 <div id="last" class="mono"></div></div>
+<h2>The run (the invite-run row in lcw-welcome-counters, which the admin console reads)</h2><div class="box mono" id="run"></div>
+<h2>Admin console (what it did, and what each background run answered)</h2><div class="box mono" id="console"></div>
 <h2>Sign-ups (the lcw-welcome-signups table)</h2><table id="signups"></table>
 <h2>Emails "sent" (what SES was asked to send)</h2><table id="outbox"></table>
 <h2>Log (what CloudWatch would get; red lines are the ones that alert the team)</h2><div class="box mono" id="log"></div>
@@ -299,6 +356,18 @@ async function refresh() {
     el("span", "Re-send gap: " + s.settings.RESEND_GAP_MINUTES + " min"));
   document.getElementById("mint").textContent = s.mintFails ? "Making codes: FAILING (click to fix)" : "Making codes: working (click to make it fail)";
   document.getElementById("mint").className = s.mintFails ? "bad" : "";
+  document.getElementById("slow").textContent = s.mintSlow ? "Making codes: SLOW, 3 s each (click to make it quick)" : "Making codes: quick (click to make it slow, so a run stays going)";
+  document.getElementById("slow").className = s.mintSlow ? "warn" : "";
+  const r = s.inviteRun, run = document.getElementById("run"); run.replaceChildren();
+  if (!r) run.append(el("div", "No run yet"));
+  else {
+    const going = r.lockedUntil && r.lockedUntil > new Date().toISOString();
+    run.append(el("div", going ? "GOING (locked until " + time(r.lockedUntil) + ")" : r.finishedAt ? "Done" : "Cut off (no finishedAt, lock lapsed)", going ? "warn" : r.finishedAt ? "ok" : "bad"));
+    ["runId", "startedBy", "count", "startedAt", "finishedAt", "result"].forEach((k) => r[k] !== undefined && run.append(el("pre", k + ": " + (k.endsWith("At") ? time(r[k]) : r[k]))));
+  }
+  const cl = document.getElementById("console"); cl.replaceChildren();
+  if (!s.console.length) cl.append(el("div", "Nothing yet"));
+  s.console.slice().reverse().forEach((l) => cl.append(el("pre", time(l.at) + "  " + l.line, /refuse|error|threw|wasn't|didn't|already going|started since/.test(l.line) ? "warn" : "")));
   document.getElementById("api").textContent = s.apiDown ? "Sign-up API: DOWN (click to bring back)" : "Sign-up API: up (click to take it down)";
   document.getElementById("api").className = s.apiDown ? "bad" : "";
   document.getElementById("last").textContent = s.lastInvite ? "Last \\"invite the next N\\": " + JSON.stringify(s.lastInvite) : "";

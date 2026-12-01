@@ -63,14 +63,13 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     check("the auto-invite count is exactly 10", (await t.store.count("auto-invites")) === 10);
     check("today's email count is exactly 10", (await t.store.count("emails#2026-12-15")) === 10);
 
-    // Two admins press "invite the next 15" at once. Nobody is invited twice, whatever the order.
-    // (Usually both see the same 15 and split them; if one finishes before the other reads the
-    // queue, the other rightly invites the 5 left.)
-    const [a, b] = await Promise.all([t.service.inviteNext({ count: 15 }), t.service.inviteNext({ count: 15 })]);
+    // Two admins press "invite the next 15" at once: one run goes, the other is refused by its lock
+    const [a, b] = await Promise.all([t.service.inviteNext({ count: 15, startedBy: "a@dcc.example" }), t.service.inviteNext({ count: 15, startedBy: "b@dcc.example" })]);
     const after = await statuses(t.store, 30);
-    const both = a.invited.concat(b.invited), to = t.sendEmail.sent.map((m) => m.to);
-    check("two runs at once: nobody invited or emailed twice", new Set(both).size === both.length && new Set(to).size === to.length && to.length === 10 + both.length, { a, b });
-    check("...at least the 15 they both saw are invited, and the table agrees", both.length >= 15 && after.filter((s) => s === "invited").length === 10 + both.length && after.filter((s) => s === "queued").length === 20 - both.length);
+    const ran = [a, b].filter((r) => r.invited), refused = [a, b].filter((r) => r.error === "a run is already going");
+    const to = t.sendEmail.sent.map((m) => m.to);
+    check("two runs at once: one runs, the other is refused", ran.length === 1 && refused.length === 1, { a, b });
+    check("...so 15 are invited, not 30, nobody twice, and the table agrees", ran[0]?.invited.length === 15 && new Set(to).size === to.length && to.length === 25 && after.filter((s) => s === "invited").length === 25 && after.filter((s) => s === "queued").length === 5);
 }
 
 // --- One person presses Send ten times at once
@@ -137,14 +136,11 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     const later = await t.service.inviteNext({ count: 3, dryRun: true });
     check("15 minutes later, the queue lists it first, in its place", later.wouldInvite.map((p) => p.email).join() === "p1@example.org,p2@example.org,p3@example.org");
     const [a, b] = await Promise.all([t.service.inviteNext({ count: 1 }), t.service.inviteNext({ count: 1 })]);
-    // Whichever order the two runs happen in, the stuck one is finished once, with its code.
-    // (If one run finishes before the other reads the queue, the other rightly invites the next person.)
     const toP1 = t.sendEmail.sent.filter((m) => m.to === "p1@example.org");
-    const to = t.sendEmail.sent.map((m) => m.to);
-    check("two runs at once finish it once, with the code it already had",
-        toP1.length === 1 && toP1[0].text.includes("LCW-KEPT") && !t.mintCode.calls.includes("p1@example.org") &&
-        new Set(to).size === to.length && a.invited.length + b.invited.length === to.length && a.invited.concat(b.invited).includes("p1@example.org"),
-        { to, minted: t.mintCode.calls, a, b });
+    check("two runs at once: one finishes it once, with the code it already had; the other is refused",
+        toP1.length === 1 && toP1[0].text.includes("LCW-KEPT") && !t.mintCode.calls.includes("p1@example.org") && t.sendEmail.sent.length === 1 &&
+        [a, b].some((r) => r.invited?.join() === "p1@example.org") && [a, b].some((r) => r.error === "a run is already going"),
+        { minted: t.mintCode.calls, a, b });
     const row = await t.store.getSignup("p1@example.org");
     check("...and it ends invited, with no claim left", row.status === "invited" && row.code === "LCW-KEPT" && row.claimedAt === undefined);
 }
@@ -235,7 +231,76 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     check("10 re-sends at once with maxResends 2: exactly 2 go", results.filter(Boolean).length === 2 && (await t.store.getSignup("p2@example.org")).resends === 2, results);
 }
 
-for (const suffix of ["burst", "double", "ip", "cap", "order", "stuck", "owner", "unmark", "mark", "failed"]) {
+// --- The run's row (invite-run): one run at a time, with DynamoDB's own conditions
+{
+    const t = await setup("run", { autoInviteLimit: 0 });
+    for (let i = 1; i <= 8; i++) { t.clock.advance(1000); await t.service.signUp(person(i), `10.0.8.${i}`); }
+    check("no run yet: getRun answers null", (await t.store.getRun()) === null);
+    // Ten starts at once, each straight to the store: exactly one takes the lock
+    const starts = await Promise.all(Array.from({ length: 10 }, (_, i) => t.store.startRun({
+        runId: `run-${i}`, startedAt: "2026-12-15T15:00:00.000Z", count: 3, lockedUntil: "2026-12-15T15:16:00.000Z", startedBy: `admin${i}@dcc.example`
+    })));
+    const winner = starts.indexOf(true);
+    check("ten starts at once: exactly one takes the lock", starts.filter(Boolean).length === 1, starts);
+    let run = await t.store.getRun();
+    check("...and the row is that one's: runId, startedAt, startedBy, count, lockedUntil", run.runId === `run-${winner}` && run.startedBy === `admin${winner}@dcc.example` && run.count === 3 && run.lockedUntil === "2026-12-15T15:16:00.000Z" && run.startedAt === "2026-12-15T15:00:00.000Z", run);
+    check("a start before lockedUntil is refused", !(await t.store.startRun({ runId: "x", startedAt: "2026-12-15T15:15:59.999Z", count: 1, lockedUntil: "2026-12-15T15:31:00.000Z" })));
+    check("finishRun by another runId is refused, and the lock holds", !(await t.store.finishRun("x", "2026-12-15T15:01:00.000Z", {})) && (await t.store.getRun()).lockedUntil);
+    check("finishRun by its own runId lands", await t.store.finishRun(`run-${winner}`, "2026-12-15T15:02:00.000Z", { runId: `run-${winner}`, invited: ["p1@example.org"], capReached: false }));
+    run = await t.store.getRun();
+    check("...recording finishedAt and the answer (parsed back), and freeing the lock", run.finishedAt === "2026-12-15T15:02:00.000Z" && run.result.invited[0] === "p1@example.org" && run.result.capReached === false && run.lockedUntil === undefined, run);
+    check("ifLastRun naming another run is refused", !(await t.store.startRun({ runId: "y", startedAt: "2026-12-15T15:03:00.000Z", count: 1, lockedUntil: "2026-12-15T15:19:00.000Z", ifLastRun: "run-other" })));
+    check("ifLastRun null (\"I saw no run\") is refused once there's been one", !(await t.store.startRun({ runId: "y", startedAt: "2026-12-15T15:03:00.000Z", count: 1, lockedUntil: "2026-12-15T15:19:00.000Z", ifLastRun: null })));
+    check("ifLastRun naming the last run lands", await t.store.startRun({ runId: "z", startedAt: "2026-12-15T15:03:00.000Z", count: 2, lockedUntil: "2026-12-15T15:19:00.000Z", ifLastRun: `run-${winner}` }));
+    run = await t.store.getRun();
+    check("...replacing the row: no startedBy (none given), no finishedAt or result left from the last run", run.runId === "z" && run.startedBy === undefined && run.finishedAt === undefined && run.result === undefined && run.count === 2, run);
+    check("a lock past lockedUntil (a run cut off) lapses: the next start lands", await t.store.startRun({ runId: "after", startedAt: "2026-12-15T15:19:00.001Z", count: 1, lockedUntil: "2026-12-15T15:35:00.000Z" }));
+    const rawRow = (await client.send(new GetItemCommand({ TableName: t.countersTable, Key: { key: { S: "invite-run" } } }))).Item;
+    check("the row has no removeAt, so DynamoDB's TTL never deletes it", rawRow && rawRow.removeAt === undefined);
+    await t.store.finishRun("after", "2026-12-15T15:20:00.000Z", { runId: "after" });
+
+    // Through the service: two runs at once, then a start held back until the first had finished
+    t.clock.set("2026-12-15T16:00:00.000Z");
+    const seen = (await t.store.getRun()).runId;
+    const [a, b] = await Promise.all([t.service.inviteNext({ count: 3, ifLastRun: seen, startedBy: "a@dcc.example" }), t.service.inviteNext({ count: 3, ifLastRun: seen, startedBy: "b@dcc.example" })]);
+    const held = await t.service.inviteNext({ count: 3, ifLastRun: seen, startedBy: "c@dcc.example" });
+    check("two consoles that saw the same run start at once, and a third start is held back: 3 invited in all, not 9",
+        t.sendEmail.sent.length === 3 && [a, b, held].filter((r) => r.invited).length === 1 && [a, b, held].filter((r) => r.error).length === 2, { a, b, held });
+    run = await t.store.getRun();
+    const winnerAnswer = [a, b].find((r) => r.invited);
+    check("...and the row holds the run that went, with its answer", run.runId === winnerAnswer.runId && JSON.stringify(run.result) === JSON.stringify(winnerAnswer) && !run.lockedUntil);
+}
+
+// --- The handler passes startedBy and ifLastRun on (invite.mjs, with its own store on DynamoDB Local).
+// Each case here is refused before any invite, so nothing reaches Parameter Store, lcw-back-end or SES.
+{
+    const tables = await freshTables("handler");
+    Object.assign(process.env, {
+        DYNAMODB_ENDPOINT: endpoint, SIGNUPS_TABLE_NAME: tables.signupsTable, COUNTERS_TABLE_NAME: tables.countersTable,
+        AWS_REGION: "us-east-1", AWS_ACCESS_KEY_ID: "local", AWS_SECRET_ACCESS_KEY: "local",
+        REGISTRATION_CODES_URL: "https://registration-codes.invalid/", API_KEY_PARAMETER: "/none", FROM_EMAIL: "support@lcw.app"
+    });
+    const { handler } = await import("../invite.mjs");
+    const context = { getRemainingTimeInMillis: () => 900_000 };
+    const quiet = console.log; console.log = () => {}; const quietWarn = console.warn; console.warn = () => {};
+    const badBy = await handler({ count: 1, startedBy: 42 }, context);
+    const badIf = await handler({ count: 1, ifLastRun: 7 }, context);
+    const store = dynamoStore({ client, ...tables });
+    await store.startRun({ runId: "last", startedAt: "2026-01-01T00:00:00.000Z", count: 1, lockedUntil: "2026-01-01T00:16:00.000Z" });
+    await store.finishRun("last", "2026-01-01T00:01:00.000Z", { runId: "last" });
+    const stale = await handler({ count: 1, ifLastRun: "older", startedBy: "admin@dcc.example" }, context);
+    const noneSeen = await handler({ count: 1, ifLastRun: null }, context);
+    await store.startRun({ runId: "going", startedAt: new Date().toISOString(), count: 1, lockedUntil: new Date(Date.now() + 600_000).toISOString(), startedBy: "other@dcc.example" });
+    const going = await handler({ count: 1, startedBy: "admin@dcc.example" }, context);
+    console.log = quiet; console.warn = quietWarn;
+    check("the handler passes startedBy on: a bad one is refused", badBy.error?.startsWith("startedBy"), badBy);
+    check("...and ifLastRun: a bad one is refused", badIf.error?.startsWith("ifLastRun"), badIf);
+    check("...an older run's id is refused", stale.error?.startsWith("another run has started"), stale);
+    check("...as is null once there's been a run", noneSeen.error?.startsWith("another run has started"), noneSeen);
+    check("while a run is going: \"a run is already going\", and the row is still that run's", going.error === "a run is already going" && (await store.getRun()).startedBy === "other@dcc.example", going);
+}
+
+for (const suffix of ["burst", "double", "ip", "cap", "order", "stuck", "owner", "unmark", "mark", "failed", "run", "handler"]) {
     for (const name of [`signups-${suffix}`, `counters-${suffix}`]) await client.send(new DeleteTableCommand({ TableName: name }));
 }
 done();

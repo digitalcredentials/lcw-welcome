@@ -149,8 +149,18 @@ Resources:
       # Up to 100 invites, one after another; it stops early, leaving the rest queued, if time runs short
       Timeout: 900
       # One run at a time: a second run started while one is going would carry on past the first
-      # run's N. With this, a second invoke is refused (TooManyRequestsException) instead.
+      # run's N. With this, a second invoke from a terminal is refused (TooManyRequestsException);
+      # one started in the background, as the admin console does, waits instead (see below). The
+      # run's own lock (the invite-run row, store.mjs) refuses a second run either way.
       ReservedConcurrentExecutions: 1
+      # Background runs (the admin console's): never retried, as each retry would invite another N.
+      # Lambda would otherwise try a failed run twice more, and keep a held-back start (one made
+      # while a run is going) for up to 6 hours, then run it. With these, a failed run isn't tried
+      # again, and a start that can't begin within a minute is dropped. One that begins within the
+      # minute, after a short run, is refused by its ifLastRun check (invite.mjs).
+      EventInvokeConfig:
+        MaximumRetryAttempts: 0
+        MaximumEventAgeInSeconds: 60
       LoggingConfig:
         LogGroup: !Ref InviteFunctionLogGroup
       Policies:
@@ -355,3 +365,6 @@ Outputs:
   SignupsTableName:
     Description: The sign-ups table, for the admin console to list.
     Value: !Ref SignupsTable
+  CountersTableName:
+    Description: The counters table, whose invite-run row the admin console reads for the run going now or the last one.
+    Value: !Ref CountersTable

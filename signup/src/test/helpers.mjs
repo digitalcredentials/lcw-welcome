@@ -3,6 +3,7 @@
 
 export function memoryStore() {
     const signups = new Map(), counters = new Map();
+    let run = null;
     const copy = (row) => (row ? { ...row } : null);
     return {
         signups, counters,
@@ -66,7 +67,23 @@ export function memoryStore() {
             return true;
         },
         async giveBack(counter) { const n = counters.get(counter) ?? 0; if (n > 0) counters.set(counter, n - 1); },
-        async count(counter) { return counters.get(counter) ?? 0; }
+        async count(counter) { return counters.get(counter) ?? 0; },
+        // The invite-run row
+        get run() { return run; },
+        set run(value) { run = value; },
+        async startRun({ runId, startedAt, startedBy, count, lockedUntil, ifLastRun }) {
+            if (run?.lockedUntil && !(run.lockedUntil < startedAt)) return false;
+            if (ifLastRun !== undefined && (run?.runId ?? null) !== ifLastRun) return false;
+            run = { key: "invite-run", runId, startedAt, count, lockedUntil, ...(startedBy && { startedBy }) };
+            return true;
+        },
+        async finishRun(runId, finishedAt, result) {
+            if (run?.runId !== runId) return false;
+            delete run.lockedUntil;
+            Object.assign(run, { finishedAt, result: JSON.parse(JSON.stringify(result)) });
+            return true;
+        },
+        async getRun() { return run ? structuredClone(run) : null; }
     };
 }
 
