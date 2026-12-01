@@ -9,8 +9,9 @@
 // from support@lcw.app.
 //
 // The footer leaves out the "Alpha terms of use" and "Privacy notice" links
-// until those documents exist, as the account and badge emails do
-// (lcw-back-end#57, aws-lambda-issuer#30).
+// until those documents exist, as lcw-back-end#57 and aws-lambda-issuer#30
+// say to for the account and badge emails. Add them here when they're
+// published: unlike those emails, nothing switches them on from settings.
 
 const escapeHtml = (text) => String(text)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")

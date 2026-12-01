@@ -688,22 +688,26 @@ for (const [label, how, counted] of sendFailures) {
     check("with no expiry date, the sentence about it is left out", !noDate.text.includes("works until") && !noDate.html.includes("works until"));
     check("with no expiry date, the code sentence still ends cleanly", noDate.text.includes("Your code is C. It's just for you, so please don't share it.\n\n"));
 
-    // Item 6 of the alpha legal copy review, in order, in both versions
-    const item6 = [
+    // Item 6 of the alpha legal copy review, exactly: nothing added, dropped or moved
+    const item6 = (dateSentence) => [
         "Thanks for signing up to help test the Learner Credential Wallet alpha. Here's your invite.",
         "Please open this email on a computer, then press the button below. It opens the wallet's sign-up page with your registration code filled in.",
         "Set up your wallet",
-        "Your code is ",
-        "LCW-ABC",
-        ". It's just for you, so please don't share it. It works until March 1, 2027.",
+        `Your code is LCW-ABC. It's just for you, so please don't share it.${dateSentence}`,
         "The alpha is an early version, for testing only. Your wallet will offer you our test badge: use it instead of your real badges or certificates. When the alpha ends, we delete every account and everything in it.",
         "Once you're in, use the Share feedback button in the wallet to tell us how it goes.",
         "Questions? Reply to this email.",
         "Digital Credentials Commons, hosted by Strada Education Foundation. You're getting this because this address was used to sign up for the Learner Credential Wallet alpha."
     ];
-    const inOrder = (body) => { let at = 0; for (const part of item6) { const i = body.indexOf(part, at); if (i < 0) return part; at = i + part.length; } return null; };
-    check("the text has item 6's wording, in order", inOrder(message.text) === null, inOrder(message.text));
-    check("the HTML has item 6's wording, in order", inOrder(message.html) === null, inOrder(message.html));
+    const asText = (lines) => lines.map((line) => line === "Set up your wallet" ? `${line}: https://wallet.example.org/#/register?code=LCW-ABC` : line).join("\n\n");
+    // What a reader sees in the HTML: each block's text, tags removed
+    const blocks = (html) => [...html.matchAll(/<(p|td)\b[^>]*>((?:(?!<\/?(?:p|td|tr|table)\b).)*)<\/\1>/gs)].map((m) => m[2].replace(/<[^>]+>/g, "").trim()).filter(Boolean);
+    const withDate = item6(" It works until March 1, 2027.");
+    const noDateToo = inviteEmail({ code: "LCW-ABC", link: "https://wallet.example.org/#/register?code=LCW-ABC", expiresAt: undefined });
+    check("the text is exactly item 6's wording", message.text === asText(withDate), message.text);
+    check("the HTML shows exactly item 6's wording, under the wallet's name", JSON.stringify(blocks(message.html)) === JSON.stringify(["Learner Credential Wallet", ...withDate]), blocks(message.html));
+    check("with no expiry date, the text is item 6's wording without the date sentence", noDateToo.text === asText(item6("")), noDateToo.text);
+    check("with no expiry date, the HTML is item 6's wording without the date sentence", JSON.stringify(blocks(noDateToo.html)) === JSON.stringify(["Learner Credential Wallet", ...item6("")]), blocks(noDateToo.html));
     check("the text keeps the old draft's wording out", !/sets up one wallet|Open the link on a computer/.test(message.text));
     check("the HTML keeps the old draft's wording out", !/sets up one wallet|Open the link on a computer|&middot; Learner Credential Wallet/.test(message.html));
     check("the HTML has one link, the button (Share feedback isn't a link; no terms or privacy links yet)", (message.html.match(/<a /g) ?? []).length === 1);

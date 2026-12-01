@@ -49,7 +49,7 @@ Limits to know about:
 - `src/service.mjs`: the rules above.
 - `src/store.mjs`: everything that reads or writes the tables, with the condition on each write that keeps two requests at once from inviting someone twice.
 - `src/clients.mjs`: the API key, `POST /registration-codes`, and SES.
-- `src/email.mjs`: the invite email. Its wording is a draft (see `PLACEHOLDERS.md`).
+- `src/email.mjs`: the invite email. Its wording is item 6 of the alpha legal copy review, waiting on Legal (see `PLACEHOLDERS.md`).
 - `src/signup.mjs`, `src/invite.mjs`: the two Lambda handlers.
 - `src/package.json`: the AWS SDK clients are pinned to the version tested and deployed with the functions, rather than the one the Lambda runtime happens to ship, since the time limits on each call depend on how the SDK behaves.
 
