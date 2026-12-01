@@ -145,6 +145,22 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     check("...and it ends invited, with no claim left", row.status === "invited" && row.code === "LCW-KEPT" && row.claimedAt === undefined);
 }
 
+// --- A run and the person signing up again race for the same stuck row, on DynamoDB's own conditions
+{
+    const t = await setup("race", { autoInviteLimit: 0 });
+    for (let i = 1; i <= 2; i++) { t.clock.advance(1000); await t.service.signUp(person(i), `10.0.9.${i}`); }
+    const at = t.clock().toISOString();
+    await t.store.claim("p1@example.org", at, "");
+    await t.store.saveCode("p1@example.org", { code: "LCW-RACE", link: "https://w.example/#/register?code=LCW-RACE", expiresAt: "2027-03-01T00:00:00.000Z" }, at);
+    t.clock.advance(16 * 60_000);
+    const [run] = await Promise.all([t.service.inviteNext({ count: 2 }), t.service.signUp(person(1), "10.0.9.1")]);
+    const toP1 = t.sendEmail.sent.filter((m) => m.to === "p1@example.org");
+    check("a run and a re-sign-up racing for one stuck row: it's finished once, with the code it had",
+        toP1.length === 1 && toP1[0].text.includes("LCW-RACE") && !t.mintCode.calls.includes("p1@example.org") && (await t.store.getSignup("p1@example.org")).status === "invited",
+        { to: t.sendEmail.sent.map((m) => m.to), run });
+    check("...and the run invites the next person", run.invited.includes("p2@example.org"));
+}
+
 // --- An invite taken over once stale: the slow one can't undo or finish it
 {
     const t = await setup("owner", { autoInviteLimit: 0 });
@@ -308,7 +324,7 @@ const statuses = async (store, n) => Promise.all(Array.from({ length: n }, (_, i
     check("while a run is going: \"a run is already going\", and the row is still that run's", going.error === "a run is already going" && (await store.getRun()).startedBy === "other@dcc.example", going);
 }
 
-for (const suffix of ["burst", "double", "ip", "cap", "order", "stuck", "owner", "unmark", "mark", "failed", "run", "handler"]) {
+for (const suffix of ["burst", "double", "ip", "cap", "order", "stuck", "owner", "unmark", "mark", "failed", "run", "handler", "race"]) {
     for (const name of [`signups-${suffix}`, `counters-${suffix}`]) await client.send(new DeleteTableCommand({ TableName: name }));
 }
 done();

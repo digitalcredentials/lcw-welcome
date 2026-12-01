@@ -6,7 +6,7 @@
 //   { "count": 25, "runId": "<a new id>", "startedBy": "admin@example.org", "ifLastRun": "<runId>" or null }
 //       -> { runId, invited: [emails], skipped, failed, capReached, stoppedEarly, stoppedOnFailures }
 //   { "count": 25, "startedBy": "you@example.org", "fromTerminal": true }   (from a terminal, RUNBOOK.md)
-//   A run needs ifLastRun or fromTerminal. runId (1 to 100 letters, digits or hyphens; made
+//   A run needs ifLastRun or fromTerminal, not both. runId (1 to 100 letters, digits or hyphens; made
 //   if not given) and startedBy (whoever started it) are optional. Anything not as above ->
 //   { error }, with nothing invited. While another run is going -> { error: "a run is already going" }.
 //   The caller must check for error: it's an answer, not a failed invocation, so it doesn't alarm.
