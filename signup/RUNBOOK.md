@@ -59,7 +59,7 @@ AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-we
 aws dynamodb get-item --table-name lcw-welcome-counters --key '{"key":{"S":"invite-run"}}' --consistent-read
 ```
 
-`lockedUntil` later than now: a run is going. `finishedAt` and `result`: it's done, and `result` is its answer. `lockedUntil` passed and no `finishedAt`: it was cut off (see "A run shown as going").
+`lockedUntil` later than now: a run is going. `finishedAt` and `result`: it's done, and `result` is its answer (how many were invited, skipped and failed; the sign-ups table says who). `lockedUntil` passed and no `finishedAt`: it was cut off (see "A run shown as going").
 
 ### A run shown as going
 

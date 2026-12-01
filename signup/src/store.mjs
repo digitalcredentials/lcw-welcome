@@ -37,7 +37,7 @@
 //                          runId, startedAt, startedBy (if given), count, startToken
 //                          (this start's own, so only it can finish or free the
 //                          row), and lockedUntil while it's going (its lock); once it's done,
-//                          finishedAt and result (its answer, as JSON). A run is
+//                          finishedAt and result (its answer, as JSON, with counts, not addresses). A run is
 //                          going while lockedUntil is later than now. One whose
 //                          lockedUntil has passed, with no finishedAt, was cut off
 //                          (a crash or a timeout), and its lock has lapsed.

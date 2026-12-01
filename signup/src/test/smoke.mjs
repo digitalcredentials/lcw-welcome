@@ -225,10 +225,10 @@ async function watch(who, runId) {
             continue;
         }
         if (resets !== since) return;
-        if (record?.finishedAt) return note(`${who}: the console shows: done, ${(() => { const r = JSON.parse(record.result); return r.error ?? `${r.invited.length} invited`; })()}`);
+        if (record?.finishedAt) return note(`${who}: the console shows: done, ${(() => { const r = JSON.parse(record.result); return r.error ?? `${r.invited} invited`; })()}`);
         if (record?.refused) return note(`${who}: the console shows: didn't start: ${record.refused}`);
         if (row?.runId === runId) {
-            if (row.finishedAt) return note(`${who}: the console shows: done, ${(() => { const r = JSON.parse(row.result); return r.error ?? `${r.invited.length} invited`; })()}`);
+            if (row.finishedAt) return note(`${who}: the console shows: done, ${(() => { const r = JSON.parse(row.result); return r.error ?? `${r.invited} invited`; })()}`);
             if (!(row.lockedUntil > new Date().toISOString())) return note(`${who}: the console shows: cut off (a timeout or a crash)`);
             if (!going) { going = true; note(`${who}: the console shows: going`); }
         }

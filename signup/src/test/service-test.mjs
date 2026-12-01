@@ -2,7 +2,7 @@
 //   cd signup/src && npm test
 import { makeService, describeError } from "../service.mjs";
 import { inviteEmail } from "../email.mjs";
-import { memoryStore, fakeMinter, fakeMailer, quietLog, manualClock, checker, asTerminal } from "./helpers.mjs";
+import { memoryStore, fakeMinter, fakeMailer, quietLog, manualClock, checker, asTerminal, kept } from "./helpers.mjs";
 
 const { check, done } = checker();
 const HOUR = 3_600_000;
@@ -280,12 +280,12 @@ for (const what of ["mintCode", "sendEmail"]) {
     const run = await t.store.getRun();
     check("a run's answer carries its runId", typeof answer.runId === "string" && answer.runId.length > 10);
     check("the run is kept: runId, when it started and finished, who started it (trimmed), and the count", run.runId === answer.runId && run.startedAt === startedAt && run.finishedAt === startedAt && run.startedBy === "admin@dcc.example" && run.count === 2, run);
-    check("...with its whole answer", JSON.stringify(run.result) === JSON.stringify(answer), run.result);
+    check("...with its answer, as counts: no addresses kept", JSON.stringify(run.result) === JSON.stringify(kept(answer)) && answer.invited.length === 2 && !JSON.stringify(run.result).includes("@"), run.result);
     check("...and its lock freed", !("lockedUntil" in run));
     t.clock.advance(60_000);
     const next = await t.service.inviteNext({ count: 2 });
     const second = await t.store.getRun();
-    check("the next run starts once the last has finished, and replaces the row", next.invited.join() === "p3@example.org" && second.runId === next.runId && second.result.invited.join() === "p3@example.org");
+    check("the next run starts once the last has finished, and replaces the row", next.invited.join() === "p3@example.org" && second.runId === next.runId && second.result.invited === 1);
     check("...without the last run's startedBy, as this one gave none", !("startedBy" in second));
 }
 {
@@ -414,7 +414,7 @@ for (const what of ["mintCode", "sendEmail"]) {
     let calls = 0;
     t.store.finishRun = async (...args) => { if (++calls < 3) throw new Error("injected: finishRun failed"); return real(...args); };
     const answer = await t.service.inviteNext({ count: 1 });
-    check("recording a run's answer that fails twice lands on the 3rd try", calls === 3 && t.store.run.result?.invited?.length === 1 && !t.store.run.lockedUntil && answer.invited.length === 1);
+    check("recording a run's answer that fails twice lands on the 3rd try", calls === 3 && t.store.run.result?.invited === 1 && !t.store.run.lockedUntil && answer.invited.length === 1);
     await t.signUp(person(2));
     calls = -10;
     const again = await t.service.inviteNext({ count: 1 });
@@ -469,7 +469,7 @@ for (const what of ["mintCode", "sendEmail"]) {
     const realStart = t.store.startRun;
     t.store.startRun = async (run) => { await realStart(run); throw new Error("injected: startRun timed out"); };
     try { await t.service.inviteNext({ count: 1, ifLastRun: null, runId: "console-run" }); } catch { /* expected */ }
-    check("a repeated start that throws leaves the run that went, and its answer, alone", t.store.run.runId === "console-run" && t.store.run.result.invited?.join() === "p1@example.org" && first.invited.length === 1, t.store.run);
+    check("a repeated start that throws leaves the run that went, and its answer, alone", t.store.run.runId === "console-run" && t.store.run.result.invited === 1 && first.invited.join() === "p1@example.org", t.store.run);
 }
 {
     // A lock freed by hand while its run was going: the run's answer isn't recorded over what came after
@@ -519,13 +519,13 @@ for (const what of ["mintCode", "sendEmail"]) {
     t.store.finishRun = realFinish;
     const r1 = t.store.records.get("c1");
     check("a console run's record: its answer, startedAt, startedBy (trimmed), count, finishedAt, kept 7 days",
-        JSON.stringify(r1.result) === JSON.stringify(c1) && r1.startedAt === t.store.run.startedAt && r1.startedBy === "a@dcc.example" && r1.count === 1 && r1.finishedAt &&
+        JSON.stringify(r1.result) === JSON.stringify(kept(c1)) && !JSON.stringify(r1).includes("@example.org") && r1.startedAt === t.store.run.startedAt && r1.startedBy === "a@dcc.example" && r1.count === 1 && r1.finishedAt &&
         r1.removeAt === Math.floor(Date.parse(r1.finishedAt) / 1000) + 7 * 86_400, r1);
-    check("...kept before the lock was freed", recordWhenFreed?.result?.invited?.length === 1);
+    check("...kept before the lock was freed", recordWhenFreed?.result?.invited === 1);
     const refused = await t.service.inviteNext({ count: 1, ifLastRun: "not-c1", runId: "c2" });
     check("a refused console start's record says why", t.store.records.get("c2")?.refused === refused.error && refused.error.startsWith("another run has started since"), t.store.records.get("c2"));
     await t.service.inviteNext({ count: 1, ifLastRun: "c1", runId: "c1" });
-    check("a repeat of a start that went leaves its record alone", t.store.records.get("c1").result?.invited?.length === 1 && !t.store.records.get("c1").refused);
+    check("a repeat of a start that went leaves its record alone", t.store.records.get("c1").result?.invited === 1 && !t.store.records.get("c1").refused);
     await t.service.inviteNext({ count: 1, fromTerminal: true });
     check("a start that sent no runId (the terminal's) keeps no record", t.store.records.size === 2);
     t.store.listQueued = async () => { throw new Error("injected: the queue couldn't be read"); };
@@ -540,11 +540,11 @@ for (const what of ["mintCode", "sendEmail"]) {
     let calls = 0;
     t.store.recordRunFinished = async (...args) => { if (++calls < 3) throw new Error("injected: record failed"); return real(...args); };
     const first = await t.service.inviteNext({ count: 1, ifLastRun: null, runId: "r1" });
-    check("a run's record that fails twice lands on the 3rd try, and the lock is still freed", calls === 3 && t.store.records.get("r1")?.result?.invited?.length === 1 && !t.store.run.lockedUntil && first.invited.length === 1);
+    check("a run's record that fails twice lands on the 3rd try, and the lock is still freed", calls === 3 && t.store.records.get("r1")?.result?.invited === 1 && !t.store.run.lockedUntil && first.invited.length === 1);
     calls = -10;
     const second = await t.service.inviteNext({ count: 1, ifLastRun: "r1", runId: "r2" });
     check("failing all 3 times: the run still answers, frees its lock, and the team is alerted, with the runId",
-        second.invited?.length === 1 && !t.store.run.lockedUntil && t.store.run.result?.invited?.length === 1 &&
+        second.invited?.length === 1 && !t.store.run.lockedUntil && t.store.run.result?.invited === 1 &&
         t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run (runId r2) finished, but its record wasn't kept")), t.log.lines);
 }
 {
