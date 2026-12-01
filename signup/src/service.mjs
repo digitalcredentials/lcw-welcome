@@ -358,9 +358,10 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
                 if (!(await store.finishRun(startToken, clock().toISOString(), result))) {
                     // On a retry, the earlier try may have landed (its answer lost): only if the row says so,
                     // with this answer (a lock freed by hand also sets finishedAt, with its own result)
-                    const row = tries > 1 ? await store.getRun().catch(() => null) : null;
-                    if (row?.startToken === startToken && row.finishedAt && JSON.stringify(row.result) === JSON.stringify(result)) log.warn("A run's answer was recorded by an earlier try, whose answer was lost");
-                    else log.error(`INVITE_FAILED: a run (runId ${runId}) finished, but its lock had been freed (by hand, or it lapsed) or another run had started, so its answer wasn't recorded${tries > 1 ? " (or an earlier try recorded it and a newer run has replaced it since)" : ""}; its invites went (RUNBOOK.md, "A run's lock was freed while it was going")`);
+                    const row = tries > 1 ? await store.getRun().catch(() => undefined) : null;
+                    if (row === undefined) log.error(`INVITE_FAILED: a run (runId ${runId}) finished, but it can't be told whether its answer was recorded (the invite-run row couldn't be read); its invites went (RUNBOOK.md, "See the run going now, or the last one")`);
+                    else if (row?.startToken === startToken && row.finishedAt && JSON.stringify(row.result) === JSON.stringify(result)) log.warn("A run's answer was recorded by an earlier try, whose answer was lost");
+                    else log.error(`INVITE_FAILED: a run (runId ${runId}) finished, but its lock had been freed by hand or another run had started, so its answer wasn't recorded${tries > 1 ? " (or an earlier try recorded it and a newer run has replaced it since)" : ""}; its invites went (RUNBOOK.md, "A run's lock was freed while it was going")`);
                 }
                 return;
             } catch (error) {
@@ -471,8 +472,9 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
                 since: { error: "another run has started since you last looked, so this one didn't start: check that run's result first" },
                 none: { error: "ifLastRun names a run, but there's been none: send null" }
             }[why];
-            // The console's own record of it; never for a repeat, whose record is the run that went
-            if (givenRunId !== undefined && why !== "repeat") await recordRefused(runId, answer.error);
+            // The console's own record of it; never for a repeat, whose record is the run that went, nor
+            // when the row couldn't be read, as then why (or whether it's a repeat) can't be told
+            if (givenRunId !== undefined && why !== "repeat" && last !== undefined) await recordRefused(runId, answer.error);
             return answer;
         }
 
