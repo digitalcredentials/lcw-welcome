@@ -390,6 +390,28 @@ for (const what of ["mintCode", "sendEmail"]) {
     }
 }
 
+{
+    // Which refusal: without ifLastRun only the lock refuses, whatever the row says by the time it's read
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    t.store.startRun = async () => false;   // refused, then the run finishes before the row is read
+    t.store.getRun = async () => ({ runId: "other", finishedAt: "x" });
+    check("no ifLastRun, refused: \"a run is already going\", even if that run has just finished", (await t.service.inviteNext({ count: 1 })).error === "a run is already going");
+    check("with ifLastRun, refused, and no run going: \"another run has started since\"", (await t.service.inviteNext({ count: 1, ifLastRun: "older" })).error?.startsWith("another run has started since"));
+    t.store.getRun = async () => { throw new Error("injected"); };
+    check("no ifLastRun, and the row can't be read: still \"a run is already going\"", (await t.service.inviteNext({ count: 1 })).error === "a run is already going");
+}
+{
+    // Taking the lock fails, and so does freeing it: the team is told it may be held until lockedUntil
+    const t = setup({ autoInviteLimit: 0 });
+    await t.signUp(person(1));
+    t.store.startRun = async () => { throw new Error("injected: startRun's answer was lost"); };
+    t.store.finishRun = async () => { throw new Error("injected: finishRun failed"); };
+    try { await t.service.inviteNext({ count: 1 }); } catch { /* expected */ }
+    check("taking the lock and freeing it both fail: INVITE_FAILED says the lock may be held, and until when",
+        t.log.lines.some((l) => l.startsWith("error INVITE_FAILED: a run couldn't start, and its lock may be held until 2026-12-15T15:16")), t.log.lines);
+}
+
 // --- One of the first N whose invite failed isn't overtaken by later sign-ups
 {
     const t = setup({ autoInviteLimit: 2 });

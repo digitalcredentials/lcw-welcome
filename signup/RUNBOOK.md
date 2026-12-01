@@ -51,7 +51,7 @@ AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-we
   --payload '{"count": 25, "startedBy": "you@example.org"}' /dev/stdout
 ```
 
-`--cli-read-timeout 0` and `AWS_MAX_ATTEMPTS=1` matter: without them, the AWS CLI gives up waiting after 60 seconds and tries again while the first run is still going. That try is refused (`TooManyRequestsException`, "Rate Exceeded", or `"a run is already going"`) and invites nobody, as is anyone else's run or dry run meanwhile. Wait for the answer before running it again. The run shows in the console like any other, with your `startedBy`.
+`--cli-read-timeout 0` and `AWS_MAX_ATTEMPTS=1` matter: without them, the AWS CLI gives up waiting after 60 seconds and tries again while the first run is still going. That try is refused (`TooManyRequestsException`, "Rate Exceeded", or `"a run is already going"`) and invites nobody, as is anyone else's run meanwhile. A dry run while a run is going is refused only by the first of those, from a terminal. Wait for the answer before running it again. The run shows in the console like any other, with your `startedBy`.
 
 **See the run going now, or the last one** (what the console shows):
 
@@ -59,7 +59,7 @@ AWS_MAX_ATTEMPTS=1 aws lambda invoke --cli-read-timeout 0 --function-name lcw-we
 aws dynamodb get-item --table-name lcw-welcome-counters --key '{"key":{"S":"invite-run"}}' --consistent-read
 ```
 
-`lockedUntil` later than now: a run is going. `finishedAt` and `result`: it's done, and `result` is its answer. Neither: it was cut off (see "A run shown as going").
+`lockedUntil` later than now: a run is going. `finishedAt` and `result`: it's done, and `result` is its answer. `lockedUntil` passed and no `finishedAt`: it was cut off (see "A run shown as going").
 
 ### A run shown as going
 

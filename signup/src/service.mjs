@@ -400,12 +400,15 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
             started = await store.startRun(run);
         } catch (error) {
             // The lock may have been taken even so (the write landed, its answer was lost): free it if so
-            await store.finishRun(runId, clock().toISOString(), { error: "the run couldn't start" }).catch(() => {});
+            await store.finishRun(runId, clock().toISOString(), { error: "the run couldn't start" }).catch((cleanupError) => {
+                log.error(`INVITE_FAILED: a run couldn't start, and its lock may be held until ${lockedUntil} (RUNBOOK.md, "A run shown as going"):`, describeError(cleanupError));
+            });
             throw error;
         }
         if (!started) {
-            const last = await store.getRun().catch(() => null);
-            const going = Boolean(last?.lockedUntil) && last.lockedUntil >= now.toISOString();
+            // Without ifLastRun, only the lock refuses a start. With it, the row tells which refused it.
+            const last = ifLastRun === undefined ? null : await store.getRun().catch(() => null);
+            const going = ifLastRun === undefined || (Boolean(last?.lockedUntil) && last.lockedUntil >= now.toISOString());
             log.warn(`A run of "invite the next N" didn't start: ${going ? "another run is going" : "another run has started since the caller last looked"}`);
             return going
                 ? { error: "a run is already going" }

@@ -37,8 +37,9 @@
 //                          runId, startedAt, startedBy (if given), count, and
 //                          lockedUntil while it's going (its lock); once it's done,
 //                          finishedAt and result (its answer, as JSON). A run is
-//                          going while lockedUntil is later than now. One that has
-//                          neither lockedUntil nor finishedAt was cut off.
+//                          going while lockedUntil is later than now. One whose
+//                          lockedUntil has passed, with no finishedAt, was cut off
+//                          (a crash or a timeout), and its lock has lapsed.
 //                          The admin console (lcw-admin-back-end) reads this row.
 import {
     DynamoDBClient, GetItemCommand, PutItemCommand, UpdateItemCommand, QueryCommand,
