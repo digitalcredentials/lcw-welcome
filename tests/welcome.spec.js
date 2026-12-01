@@ -373,7 +373,9 @@ test.describe('feedback page', () => {
       const shotsButton = page.locator('#fbp-shots').getByRole('link', { name: 'Add screenshots (opens Google Forms in a new tab)', exact: true });
       await expect(shotsButton).toHaveId('fb-up');
       await expect(shotsButton).toHaveClass(/\bbtn btn-secondary\b/);
-      await expect(shotsButton).toHaveAccessibleDescription(/^Optional\. Needs a Google sign-in\. It's matched to your feedback by reference FB-[2-9A-HJKMNP-Z]{6}\.$/);
+      // Its hint, then the sentence in the fine print about what Google shares, so a screen reader hears both on the button
+      await expect(shotsButton).toHaveAttribute('aria-describedby', 'fb-up-hint fb-up-share');
+      await expect(shotsButton).toHaveAccessibleDescription(/^Optional\. Needs a Google sign-in\. It's matched to your feedback by reference FB-[2-9A-HJKMNP-Z]{6}\. Google shares the name and email of the account you add screenshots with\. Screenshots can show personal details; only the Digital Credentials Commons team sees them, and we delete them when the alpha ends\.$/);
       await expect(page.locator('#fbp-shots h2')).toHaveText('Got a screenshot? It helps us most.');
       if (width < 520) {   // on a phone, both buttons are as wide as the card
         const widths = await page.evaluate(() => ['#fb-main', '#fb-up'].map(s => {
@@ -397,7 +399,7 @@ test.describe('feedback page', () => {
       // Browser, major version and device type only: no browser string, no window size
       const device = main.searchParams.get(E.device);
       expect(device).toMatch(/^(Chrome|Safari|Firefox|Edge) \d+ on (a Mac|Windows|Linux|iPhone or iPad|Android)$/);
-      expect(device.replace(/ \d+ on /, ' on ')).toBe(await page.textContent('#fb-device'));
+      expect(await page.textContent('#fb-device')).toBe(device);   // the page says exactly what the form gets
       expect(up.origin + up.pathname).toBe(UPLOAD_FORM);
       expect(up.searchParams.get('usp')).toBe('pp_url');
       expect(up.searchParams.get(UPLOAD_REF)).toBe(ref);
@@ -475,8 +477,9 @@ test.describe('feedback page', () => {
     });
   }
 
-  // What a browser says it is, and what the page records. Chrome, Firefox and Edge on an iPhone say CriOS, FxiOS
-  // and EdgiOS; an iPad says it's a Mac, and only its touch screen tells them apart.
+  // What a browser says it is, and what the page records. Chrome, Firefox, Edge and Opera on an iPhone say CriOS,
+  // FxiOS, EdgiOS and OPT; an iPad says it's a Mac, and only its touch screen tells them apart. An app's built-in
+  // browser, or anything else without a known name, is "an unrecognized browser", not a guess.
   const IOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
   const MAC = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15';
   const DEVICES = [
@@ -488,6 +491,17 @@ test.describe('feedback page', () => {
     ['Safari on a Mac', MAC, 0, 'Safari 26 on a Mac'],
     ['Chrome on Android', 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Mobile Safari/537.36', 5, 'Chrome 153 on Android'],
     ['Edge on Windows', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36 Edg/153.0.0.0', 0, 'Edge 153 on Windows'],
+    ['Opera on an iPhone', IOS + ' Version/26.0 Mobile/15E148 Safari/604.1 OPT/6.1.0', 5, 'Opera 6 on iPhone or iPad'],
+    // DuckDuckGo's number never changes, so it's left off
+    ['DuckDuckGo on an iPhone', IOS + ' Version/26.1 Mobile/15E148 DuckDuckGo/7 Safari/605.1.15', 5, 'DuckDuckGo on iPhone or iPad'],
+    ['DuckDuckGo on a Mac', MAC + ' Ddg/17.6', 0, 'DuckDuckGo on a Mac'],
+    ['DuckDuckGo on Android', 'Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/153.0.0.0 Mobile DuckDuckGo/5 Safari/537.36', 5, 'DuckDuckGo on Android'],
+    ['the Google app on an iPhone', IOS + ' GSA/390.0.786543210 Mobile/15E148 Safari/604.1', 5, 'Google app 390 on iPhone or iPad'],
+    ['the Google app on Android', 'Mozilla/5.0 (Linux; Android 14; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/153.0.0.0 Mobile Safari/537.36 GSA/16.1.40', 5, 'Google app 16 on Android'],
+    ['the Facebook app on Android', 'Mozilla/5.0 (Linux; Android 14; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/153.0.0.0 Mobile Safari/537.36 [FB_IAB/FB4A;FBAV/480.0.0.0;]', 5, 'an unrecognized browser on Android'],
+    ['an iPhone app with no Safari/', IOS + ' Mobile/15E148 [FBAN/FBIOS;FBAV/480.0]', 5, 'an unrecognized browser on iPhone or iPad'],
+    ['an iPhone app with Safari/ but no Version/', IOS + ' Mobile/15E148 Safari/604.1 SomeApp/2.0', 5, 'an unrecognized browser on iPhone or iPad'],
+    ['an unknown string', 'SomeBrowser/1.0', 0, 'an unrecognized browser on an unrecognized device'],
   ];
   for (const [name, userAgent, touch, full] of DEVICES) {
     test(`records the browser and device: ${name}`, async ({ browser }) => {
@@ -497,7 +511,7 @@ test.describe('feedback page', () => {
       const page = await context.newPage();
       await page.goto('/feedback?from=wallet');
       expect((await links(page)).main.searchParams.get(E.device)).toBe(full);
-      await expect(page.locator('#fb-device')).toHaveText(full.replace(/ \d+ on /, ' on '));   // the page leaves out the version
+      await expect(page.locator('#fb-device')).toHaveText(full);   // the page says exactly what the form gets
       await context.close();
     });
   }
@@ -507,6 +521,7 @@ test.describe('feedback page', () => {
     ['link', 'A shared link'], ['', 'Feedback page'], ['newsletter', 'Link: newsletter'],
     ['toString', 'Link: toString'],   // a name every object has is still just a value
     ['x'.repeat(60), 'Link: ' + 'x'.repeat(40)],   // a long one is cut short
+    ['y'.repeat(39) + '😀🎉', 'Link: ' + 'y'.repeat(39) + '😀'],   // by characters, so a single-character emoji isn't split (flags and joined emoji still can be)
   ]) {
     test(`?from=${from.slice(0, 12)} is sent as "${label.slice(0, 30)}"`, async ({ page, context }) => {
       await guard(context);

@@ -536,11 +536,11 @@ ol.steps span{color:var(--ink-2)}
       <div class="fbp-shots" id="fbp-shots">
         <h2 class="fbp-sub" id="fbp-shots-h">Got a screenshot? It helps us most.</h2>
         <div class="fbp-actions">
-          <a class="btn btn-secondary" id="fb-up" href="https://docs.google.com/forms/d/e/1FAIpQLSe0O-Rez1ZRr4o8SYriZJFqwP7FmRitGjURSz8tb5L4VQhZFw/viewform" target="_blank" rel="noopener" aria-describedby="fb-up-hint">Add screenshots<span class="sr-only"> (opens Google Forms in a new tab)</span><svg class="ext" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
+          <a class="btn btn-secondary" id="fb-up" href="https://docs.google.com/forms/d/e/1FAIpQLSe0O-Rez1ZRr4o8SYriZJFqwP7FmRitGjURSz8tb5L4VQhZFw/viewform" target="_blank" rel="noopener" aria-describedby="fb-up-hint fb-up-share">Add screenshots<span class="sr-only"> (opens Google Forms in a new tab)</span><svg class="ext" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a>
         </div>
         <p class="fine" id="fb-up-hint">Optional. Needs a Google sign-in.<span id="fb-up-same" hidden> It's matched to your feedback by reference <b id="fb-ref">FB-······</b>.</span></p>
       </div>
-      <p class="fine fbp-fine" id="fbp-fine"><span data-ph="feedback-google">Both forms are Google Forms and open in a new tab. Google's terms and privacy policy apply there.</span> <span id="fb-auto" hidden><span data-ph="feedback-prefill">The feedback form opens with your reference, where you came from, and your browser (<b id="fb-device">your browser</b>) filled in, so Google receives them.</span></span> <span data-ph="feedback-screenshots">Google shares the name and email of the account you add screenshots with. Screenshots can show personal details; only the Digital Credentials Commons team sees them, and we delete them when the alpha ends.</span></p>
+      <p class="fine fbp-fine" id="fbp-fine"><span data-ph="feedback-google">Both forms are Google Forms and open in a new tab. Google's terms and privacy policy apply there.</span> <span id="fb-auto" hidden><span data-ph="feedback-prefill">The feedback form opens with your reference, where you came from, and your browser (<b id="fb-device">your browser</b>) filled in, so Google receives them.</span></span> <span id="fb-up-share" data-ph="feedback-screenshots">Google shares the name and email of the account you add screenshots with. Screenshots can show personal details; only the Digital Credentials Commons team sees them, and we delete them when the alpha ends.</span></p>
       <p class="fine" id="fbp-wallet" hidden>When you're done, you can close this tab and go back to the wallet.</p>
     </div></div>
   </section>
@@ -1147,21 +1147,22 @@ var UPLOAD_FORM = {
 var SENT_FROM = { "wallet":"The wallet", "try-it":"Welcome page, Try it", "get-involved":"Welcome page, Get involved", "link":"A shared link" };
 
 /* Browser name and major version, and device type, in words that group well in Google's summary charts.
-   No raw browser string and no window size. iPhone versions of Chrome, Firefox and Edge call themselves
-   CriOS, FxiOS and EdgiOS; an iPad says it's a Mac, but a Mac has no touch screen. */
+   No raw browser string and no window size. iPhone versions of Chrome, Firefox, Edge and Opera call themselves
+   CriOS, FxiOS, EdgiOS and OPT; an iPad says it's a Mac, but a Mac has no touch screen. Anything without a known
+   name, such as an in-app browser, is "an unrecognized browser". DuckDuckGo's number never changes, so it's left off.
+   The page shows the same value the form gets. */
 function lcwDevice(u, touch){
-  var B=[[/Edg(?:e|A|iOS)?\/(\d+)/,'Edge'],[/OPR\/(\d+)/,'Opera'],[/SamsungBrowser\/(\d+)/,'Samsung Internet'],
-         [/(?:Firefox|FxiOS)\/(\d+)/,'Firefox'],[/(?:CriOS|Chrome)\/(\d+)/,'Chrome'],[/Version\/(\d+)[^ ]* (?:Mobile\/\S+ )?Safari\//,'Safari']];
-  var name='another browser', ver='';
-  for(var i=0;i<B.length;i++){ var m=B[i][0].exec(u); if(m){ name=B[i][1]; ver=m[1]; break; } }
-  if(name==='another browser' && /Safari\//.test(u) && !/Android/.test(u)) name='Safari';
+  var B=[[/Edg(?:e|A|iOS)?\/(\d+)/,'Edge'],[/OP[RT]\/(\d+)/,'Opera'],[/SamsungBrowser\/(\d+)/,'Samsung Internet'],
+         [/(?:DuckDuckGo|Ddg)\//,'DuckDuckGo'],[/GSA\/(\d+)/,'Google app'],[/; wv\)/,'an unrecognized browser'],[/(?:Firefox|FxiOS)\/(\d+)/,'Firefox'],[/(?:CriOS|Chrome)\/(\d+)/,'Chrome'],[/Version\/(\d+)[^ ]* (?:Mobile\/\S+ )?Safari\//,'Safari']];
+  var name='an unrecognized browser', ver='';
+  for(var i=0;i<B.length;i++){ var m=B[i][0].exec(u); if(m){ name=B[i][1]; ver=m[1]||''; break; } }
   var o=/iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && touch>1) ? 'iPhone or iPad'
-       :/Android/.test(u)?'Android':/CrOS/.test(u)?'a Chromebook':/Mac OS X/.test(u)?'a Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'another device';
-  return { short: name+' on '+o, full: name+(ver?' '+ver:'')+' on '+o };
+       :/Android/.test(u)?'Android':/CrOS/.test(u)?'a Chromebook':/Mac OS X/.test(u)?'a Mac':/Windows/.test(u)?'Windows':/Linux/.test(u)?'Linux':'an unrecognized device';
+  return name+(ver?' '+ver:'')+' on '+o;
 }
 function lcwSentFrom(from){
   if(!from) return 'Feedback page';
-  return Object.prototype.hasOwnProperty.call(SENT_FROM, from) ? SENT_FROM[from] : 'Link: '+String(from).slice(0,40);
+  return Object.prototype.hasOwnProperty.call(SENT_FROM, from) ? SENT_FROM[from] : 'Link: '+Array.from(String(from)).slice(0,40).join('');
 }
 (function(){
   var onPage=document.documentElement.hasAttribute('data-feedback-page');
@@ -1184,9 +1185,9 @@ function lcwSentFrom(from){
     ref=newRef(); q.set('ref', ref);
     try { history.replaceState(null, '', location.pathname+'?'+q.toString()+location.hash); } catch(e){}
   }
-  document.getElementById('fb-device').textContent=dev.short;
+  document.getElementById('fb-device').textContent=dev;
   document.getElementById('fb-ref').textContent=ref;
-  main.href=prefill(FEEDBACK_FORM.url, [[E.reference, ref], [E.device, dev.full], [E.source, lcwSentFrom(from)]]);
+  main.href=prefill(FEEDBACK_FORM.url, [[E.reference, ref], [E.device, dev], [E.source, lcwSentFrom(from)]]);
   up.href=prefill(UPLOAD_FORM.url, [[UPLOAD_FORM.reference, ref]]);
   document.getElementById('fbp-wallet').hidden = from!=='wallet';
   document.getElementById('fb-up-same').hidden = !(E.reference && UPLOAD_FORM.reference);   // the reference shows only when both forms get it

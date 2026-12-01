@@ -21,7 +21,7 @@ Where Legal's wording comes from is tracked in [#1](https://github.com/digitalcr
 | `footer-terms` | Footer | Terms of use (links nowhere yet) |
 | `footer-privacy` | Footer | Privacy (links nowhere yet) |
 | `feedback-google` | Feedback page (/feedback), fine print at the bottom | Both forms are Google Forms and open in a new tab. Google's terms and privacy policy apply there. |
-| `feedback-prefill` | Feedback page (/feedback), fine print at the bottom (shown only when the reference, device and Sent from are all filled in) | The feedback form opens with your reference, where you came from, and your browser (Chrome on a Mac) filled in, so Google receives them. |
+| `feedback-prefill` | Feedback page (/feedback), fine print at the bottom (shown only when the reference, device and Sent from are all filled in) | The feedback form opens with your reference, where you came from, and your browser (Chrome 153 on a Mac) filled in, so Google receives them. |
 | `feedback-screenshots` | Feedback page (/feedback), fine print at the bottom | Google shares the name and email of the account you add screenshots with. Screenshots can show personal details; only the Digital Credentials Commons team sees them, and we delete them when the alpha ends. |
 
 Not on this page, so not marked: the feedback Google Form's description ends "We use what you send only to run and improve the alpha. See the privacy notice." Link the privacy notice there once it exists.
