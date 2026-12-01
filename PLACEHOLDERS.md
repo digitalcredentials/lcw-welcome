@@ -50,4 +50,4 @@ Not on this page, so not marked: the feedback Google Form's description ends "We
 
 ## Not on the page
 
-- **The invite email** (`signup/src/email.mjs`): its subject and wording are a draft, waiting on sign-off.
+- **The invite email** (`signup/src/email.mjs`): its wording is item 6 of the [alpha legal copy review](https://claude.ai/artifact/LXNLX9Yb9sk7XSfjB1TR6D#i6), waiting on Legal. Its footer links the alpha terms of use and the privacy notice once they exist.

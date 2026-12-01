@@ -685,7 +685,31 @@ for (const [label, how, counted] of sendFailures) {
     check("the text has the link, code and the date it works until", message.text.includes("https://wallet.example.org/#/register?code=LCW-ABC") && message.text.includes("LCW-ABC") && message.text.includes("March 1, 2027"));
     check("the HTML links the button to the link", message.html.includes("href='https://wallet.example.org/#/register?code=LCW-ABC'"));
     const noDate = inviteEmail({ code: "C", link: "L", expiresAt: undefined });
-    check("with no expiry date, the sentence about it is left out", !noDate.text.includes("works until"));
+    check("with no expiry date, the sentence about it is left out", !noDate.text.includes("works until") && !noDate.html.includes("works until"));
+    check("with no expiry date, the code sentence still ends cleanly", noDate.text.includes("Your code is C. It's just for you, so please don't share it.\n\n"));
+
+    // Item 6 of the alpha legal copy review, in order, in both versions
+    const item6 = [
+        "Thanks for signing up to help test the Learner Credential Wallet alpha. Here's your invite.",
+        "Please open this email on a computer, then press the button below. It opens the wallet's sign-up page with your registration code filled in.",
+        "Set up your wallet",
+        "Your code is ",
+        "LCW-ABC",
+        ". It's just for you, so please don't share it. It works until March 1, 2027.",
+        "The alpha is an early version, for testing only. Your wallet will offer you our test badge: use it instead of your real badges or certificates. When the alpha ends, we delete every account and everything in it.",
+        "Once you're in, use the Share feedback button in the wallet to tell us how it goes.",
+        "Questions? Reply to this email.",
+        "Digital Credentials Commons, hosted by Strada Education Foundation. You're getting this because this address was used to sign up for the Learner Credential Wallet alpha."
+    ];
+    const inOrder = (body) => { let at = 0; for (const part of item6) { const i = body.indexOf(part, at); if (i < 0) return part; at = i + part.length; } return null; };
+    check("the text has item 6's wording, in order", inOrder(message.text) === null, inOrder(message.text));
+    check("the HTML has item 6's wording, in order", inOrder(message.html) === null, inOrder(message.html));
+    check("the text keeps the old draft's wording out", !/sets up one wallet|Open the link on a computer/.test(message.text));
+    check("the HTML keeps the old draft's wording out", !/sets up one wallet|Open the link on a computer|&middot; Learner Credential Wallet/.test(message.html));
+    check("the HTML has one link, the button (Share feedback isn't a link; no terms or privacy links yet)", (message.html.match(/<a /g) ?? []).length === 1);
+    check("the text names no terms or privacy notice yet", !/terms of use|privacy notice/i.test(message.text));
+    const odd = inviteEmail({ code: "<b>&'\"", link: "https://w.example/?a=1&b='x'", expiresAt: "2027-03-01T00:00:00.000Z" });
+    check("the HTML escapes the code and the link", odd.html.includes("&lt;b&gt;&amp;&#39;&quot;") && !odd.html.includes("<b>&'") && odd.html.includes("href='https://w.example/?a=1&amp;b=&#39;x&#39;'"));
 }
 
 done();

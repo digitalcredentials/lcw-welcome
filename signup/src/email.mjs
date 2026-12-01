@@ -1,10 +1,16 @@
-// The invite email. Its wording is a draft, listed in PLACEHOLDERS.md
-// ("Not on the page"), until the team signs it off. The look follows the
-// wallet's own emails (lcw-back-end), so testers see one style.
+// The invite email. Its wording is item 6 of the alpha legal copy review
+// (https://claude.ai/artifact/LXNLX9Yb9sk7XSfjB1TR6D#i6), which counsel is
+// reviewing: their version wins, so change this to match it. The look and
+// footer follow the wallet's own account emails (lcw-back-end), so testers
+// see one style.
 //
 // Nothing anyone types into the form goes into it: anyone can sign up any
 // address, so a name in the email would let a stranger send their own words
 // from support@lcw.app.
+//
+// The footer leaves out the "Alpha terms of use" and "Privacy notice" links
+// until those documents exist, as the account and badge emails do
+// (lcw-back-end#57, aws-lambda-issuer#30).
 
 const escapeHtml = (text) => String(text)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
@@ -19,25 +25,40 @@ function day(iso) {
 export function inviteEmail({ code, link, expiresAt }) {
     const until = day(expiresAt);
     const subject = "Your invite to the Learner Credential Wallet alpha";
+    const thanks = "Thanks for signing up to help test the Learner Credential Wallet alpha. Here's your invite.";
+    const open = "Please open this email on a computer, then press the button below. It opens the wallet's sign-up page with your registration code filled in.";
+    const keep = "It's just for you, so please don't share it.";
+    const alpha = "The alpha is an early version, for testing only. Your wallet will offer you our test badge: use it instead of your real badges or certificates. When the alpha ends, we delete every account and everything in it.";
+    // "Share feedback" names the wallet's button; it isn't a link (as in the
+    // wallet's confirm email)
+    const feedback = "Once you're in, use the Share feedback button in the wallet to tell us how it goes.";
+    const questions = "Questions? Reply to this email.";
+    const hosted = "Digital Credentials Commons, hosted by Strada Education Foundation";
+    const why = "You're getting this because this address was used to sign up for the Learner Credential Wallet alpha.";
     const text =
-        "Thanks for signing up. Here's your invite to the Learner Credential Wallet alpha.\n\n" +
+        `${thanks}\n\n` +
+        `${open}\n\n` +
         `Set up your wallet: ${link}\n\n` +
-        "Open the link on a computer. It opens the wallet's sign-up page with your registration code filled in.\n\n" +
-        `Your code is ${code}. It's just for you and sets up one wallet.` + (until ? ` It works until ${until}.` : "") + "\n\n" +
-        "Questions? Reply to this email.";
+        `Your code is ${code}. ${keep}` + (until ? ` It works until ${until}.` : "") + "\n\n" +
+        `${alpha}\n\n` +
+        `${feedback}\n\n` +
+        `${questions}\n\n` +
+        `${hosted}. ${why}`;
     const html =
         "<!doctype html><html><body style='margin:0;padding:0;background:#f3f4f6;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#1f2937;'>" +
         "<table role='presentation' width='100%' cellpadding='0' cellspacing='0' style='background:#f3f4f6;padding:24px 0;'><tr><td align='center'>" +
         "<table role='presentation' width='560' cellpadding='0' cellspacing='0' style='max-width:560px;width:100%;background:#ffffff;border-radius:12px;border:1px solid #e5e7eb;'>" +
         "<tr><td style='padding:24px 32px 8px 32px;font-size:16px;font-weight:600;'>Learner Credential Wallet</td></tr>" +
         "<tr><td style='padding:8px 32px 24px 32px;font-size:16px;line-height:1.5;'>" +
-        "<p>Thanks for signing up. Here's your invite to the Learner Credential Wallet alpha.</p>" +
+        `<p>${thanks}</p>` +
+        `<p>${open}</p>` +
         `<p style='margin:24px 0;'><a href='${escapeHtml(link)}' style='display:inline-block;background:#3730a3;color:#ffffff;text-decoration:none;font-weight:600;padding:12px 20px;border-radius:8px;'>Set up your wallet</a></p>` +
-        "<p>Open the link on a computer. It opens the wallet's sign-up page with your registration code filled in.</p>" +
-        `<p>Your code is <span style='font-family:ui-monospace,Menlo,Consolas,monospace;'>${escapeHtml(code)}</span>. It's just for you and sets up one wallet.` + (until ? ` It works until ${escapeHtml(until)}.` : "") + "</p>" +
-        "<p style='font-size:14px;color:#6b7280;'>Questions? Reply to this email.</p>" +
+        `<p>Your code is <span style='font-family:ui-monospace,Menlo,Consolas,monospace;'>${escapeHtml(code)}</span>. ${keep}` + (until ? ` It works until ${escapeHtml(until)}.` : "") + "</p>" +
+        `<p>${alpha}</p>` +
+        `<p>${feedback}</p>` +
+        `<p style='font-size:14px;color:#6b7280;'>${questions}</p>` +
         "</td></tr>" +
-        "<tr><td style='padding:16px 32px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280;'>Digital Credentials Commons &middot; Learner Credential Wallet</td></tr>" +
+        `<tr><td style='padding:16px 32px;border-top:1px solid #e5e7eb;font-size:13px;color:#6b7280;'>${hosted}. ${why}</td></tr>` +
         "</table></td></tr></table></body></html>";
     return { subject, text, html };
 }
