@@ -137,11 +137,11 @@ test.describe('welcome page', () => {
     await context.close();
   });
 
-  test('says what prototype v111 says', async ({ page, context }) => {
+  test('says what prototype v112 says', async ({ page, context }) => {
     await guard(context);
     await page.goto('/');
     await expect(page.locator('.hero .tagline')).toHaveText('Open your credentials in your browser, and share only what you choose.');
-    await expect(page.locator('.status')).toHaveText('Alpha: an early test version. Try it with our test badge, not your real credentials. When the alpha ends, your account and everything in it are deleted. The wallet works best on a computer for now.');
+    await expect(page.locator('.status')).toHaveText('Alpha: an early test version. Try it with our test badge, not your real credentials. When the alpha ends, your account and everything in it are deleted.');
     await expect(page.locator('#idea .sec-body > p.fine')).toHaveText('As of December 2026.');
     await expect(page.locator('#faq-alpha .qa-a p').first()).toHaveText("The alpha is an early test version of Learner Credential Wallet. Use it with the test badge we send you, to see how the wallet and your Portable Web Space work together. Don't use it for your real credentials: it may stop working, and when the alpha ends, your account and everything in it are deleted. We'll email you the date well in advance, so you can download a copy first. A version you can use for your real credentials is planned for early 2027.");
     await expect(page.locator('#faq-alpha [data-ph="real-credentials-date"]')).toHaveCount(1);
@@ -164,19 +164,24 @@ test.describe('welcome page', () => {
     await expect(badge).toHaveCSS('font-size', '11px');   // smaller on a phone, so the name still fits
   });
 
-  test('the tip and "Already invited?" sit together as one block of small print under the steps', async ({ page, context }) => {
+  test('no line sends testers to a computer (#23)', async ({ page, context }) => {
     await guard(context);
     await page.goto('/');
-    const notes = page.locator('#try ol.steps + .try-notes > p.fine');
-    await expect(notes).toHaveCount(2);
-    await expect(notes.nth(1)).toContainText('Already invited?');
-    // 6px between the two lines, and more than that above them, so they read as one block apart from the steps
-    const gaps = await page.evaluate(() => {
-      const [tip, invited] = [...document.querySelectorAll('#try .try-notes > p')].map(p => p.getBoundingClientRect());
-      return { between: invited.top - tip.bottom, above: tip.top - document.querySelector('#try ol.steps').getBoundingClientRect().bottom };
-    });
-    expect(gaps.between).toBeCloseTo(6, 0);
-    expect(gaps.above).toBeGreaterThan(gaps.between);
+    // The only "computer" left is the FAQ saying the wallet runs on a phone or a computer: in text,
+    // hidden text included, and in attributes a screen reader may read
+    const computer = await page.evaluate(() => [...document.querySelectorAll('body, body *')].flatMap(e => [
+      ...[...e.childNodes].filter(n => n.nodeType === Node.TEXT_NODE && /computer/i.test(n.textContent)).map(() => e.textContent.trim()),
+      ...[...e.attributes].filter(a => /computer/i.test(a.value)).map(a => `${a.name}="${a.value}"`)]));
+    expect(computer).toEqual(["The wallet runs in your web browser, on a phone or a computer, so there's nothing to install."]);
+    await expect(page.locator('#faq-devices .qa-a p')).toHaveText(["The wallet runs in your web browser, on a phone or a computer, so there's nothing to install."]);
+    await expect(page.locator('#access-done > p').first()).toHaveText(/ Open it to set up your wallet and space\.$/);
+    // The same-browser tip is gone (lcw-front-end#223 is closed), so "Already invited?" is the only small print under the steps
+    await expect(page.locator('#try ol.steps + .try-notes > p.fine')).toHaveText(["Already invited? Open the alpha wallet. It's only expected to work with the test badge. Found a problem? Share feedback."]);
+    await expect(page.locator('[data-ph="tip-same-browser"]')).toHaveCount(0);
+    // Nor what the feedback page shows (it's built from the same file, with the welcome page hidden)
+    await page.goto('/feedback?from=wallet');
+    await expect(page.locator('#fbp-fine')).toBeVisible();
+    expect(await page.evaluate(() => document.body.innerText)).not.toMatch(/computer/i);
   });
 
   test('the phone menu opens and closes on a link', async ({ page, context }) => {

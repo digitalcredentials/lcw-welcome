@@ -1034,7 +1034,7 @@ for (const [label, how, counted] of sendFailures) {
     // Item 6 of the alpha legal copy review, exactly: nothing added, dropped or moved
     const item6 = (dateSentence) => [
         "Thanks for signing up to help test the Learner Credential Wallet alpha. Here's your invite.",
-        "Please open this email on a computer, then press the button below. It opens the wallet's sign-up page with your registration code filled in.",
+        "Press the button below to open the wallet's sign-up page, with your registration code filled in.",
         "Set up your wallet",
         `Your code is LCW-ABC. It's just for you, so please don't share it.${dateSentence}`,
         "The alpha is an early version, for testing only. Your wallet will offer you our test badge: use it instead of your real badges or certificates. When the alpha ends, we delete every account and everything in it.",
@@ -1051,8 +1051,8 @@ for (const [label, how, counted] of sendFailures) {
     check("the HTML shows exactly item 6's wording, under the wallet's name", JSON.stringify(blocks(message.html)) === JSON.stringify(["Learner Credential Wallet", ...withDate]), blocks(message.html));
     check("with no expiry date, the text is item 6's wording without the date sentence", noDateToo.text === asText(item6("")), noDateToo.text);
     check("with no expiry date, the HTML is item 6's wording without the date sentence", JSON.stringify(blocks(noDateToo.html)) === JSON.stringify(["Learner Credential Wallet", ...item6("")]), blocks(noDateToo.html));
-    check("the text keeps the old draft's wording out", !/sets up one wallet|Open the link on a computer/.test(message.text));
-    check("the HTML keeps the old draft's wording out", !/sets up one wallet|Open the link on a computer|&middot; Learner Credential Wallet/.test(message.html));
+    check("the text keeps the old draft's wording out", !/sets up one wallet|on a computer/i.test(message.text));
+    check("the HTML keeps the old draft's wording out", !/sets up one wallet|on a computer|&middot; Learner Credential Wallet/i.test(message.html));
     check("the HTML has one link, the button (Share feedback isn't a link; no terms or privacy links yet)", (message.html.match(/<a /g) ?? []).length === 1);
     check("the text names no terms or privacy notice yet", !/terms of use|privacy notice/i.test(message.text));
     const odd = inviteEmail({ code: "<b>&'\"", link: "https://w.example/?a=1&b='x'", expiresAt: "2027-03-01T00:00:00.000Z" });

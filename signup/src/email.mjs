@@ -27,7 +27,7 @@ export function inviteEmail({ code, link, expiresAt }) {
     const until = day(expiresAt);
     const subject = "Your invite to the Learner Credential Wallet alpha";
     const thanks = "Thanks for signing up to help test the Learner Credential Wallet alpha. Here's your invite.";
-    const open = "Please open this email on a computer, then press the button below. It opens the wallet's sign-up page with your registration code filled in.";
+    const open = "Press the button below to open the wallet's sign-up page, with your registration code filled in.";
     const keep = "It's just for you, so please don't share it.";
     const alpha = "The alpha is an early version, for testing only. Your wallet will offer you our test badge: use it instead of your real badges or certificates. When the alpha ends, we delete every account and everything in it.";
     // "Share feedback" names the wallet's button; it isn't a link (as in the

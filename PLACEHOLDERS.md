@@ -31,7 +31,6 @@ Not on this page, so not marked: the feedback Google Form's description ends "We
 | ID | Where | Says now | Waiting on |
 |---|---|---|---|
 | `real-credentials-date` | FAQ, "What is the alpha, and how do I get access?" | A version you can use for your real credentials is planned for early 2027. | Confirming the timing |
-| `tip-same-browser` | Try it, the tip under "What happens next" | Tip: sign in on the same computer and browser you used to set up your wallet. That's where your badge is offered. | Remove once an empty wallet offers the badge in any browser ([lcw-front-end#223](https://github.com/digitalcredentials/lcw-front-end/issues/223)) |
 | `wallet-link` | Try it, "Open the alpha wallet" | Links to https://alpha.lcw.app/#/login | alpha.lcw.app goes live at launch: check the link works then |
 | `faq-phone` | FAQ, "I already use the Learner Credential Wallet phone app" | Nothing changes for now. The alpha is a separate test, so keep using the phone app for your real credentials. Schools that send credentials to the phone app keep sending them there. | Confirming the answer |
 | `faq-private` | FAQ, "Is my data private?" | The wallet encrypts what you add in your browser, before it's stored in your space, so our storage servers hold only an encrypted copy. A credential you share is the exception: anyone with the link can see it until you take it down. We're still improving how this works. | Confirming the answer |

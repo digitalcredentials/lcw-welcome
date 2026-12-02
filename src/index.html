@@ -305,7 +305,7 @@ ol.steps li:not(:last-child)::after{content:"";position:absolute;top:19px;left:4
 ol.steps li:last-child::after{content:"";position:absolute;top:19px;left:46px;right:0;height:2px;background:linear-gradient(90deg,var(--rule),transparent)}
 ol.steps strong{color:var(--indigo-deep);font-weight:650}
 ol.steps span{color:var(--ink-2)}
-/* the tip and the "Already invited?" line read as one block of small print under the steps */
+/* small print under the steps ("Already invited?"), a little apart from them */
 .try-notes{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .try-notes p{margin:0}
 @media (max-width:960px){
@@ -491,7 +491,7 @@ ol.steps span{color:var(--ink-2)}
       </figure>
 
       <div class="status" role="note">
-        <p><b>Alpha: an early test version.</b> <span data-ph="alpha-status">Try it with our test badge, not your real credentials. When the alpha ends, your account and everything in it are deleted.</span> The wallet works best on a computer for now.</p>
+        <p><b>Alpha: an early test version.</b> <span data-ph="alpha-status">Try it with our test badge, not your real credentials. When the alpha ends, your account and everything in it are deleted.</span></p>
       </div>
     </div>
   </section>
@@ -594,7 +594,7 @@ ol.steps span{color:var(--ink-2)}
           </form>
           <div class="access-done" id="access-done" hidden>
             <h3 class="access-h" id="access-done-h" tabindex="-1">Thanks for signing up</h3>
-            <p>We'll email your code to <b id="access-to"></b>. If lots of people have signed up, it may come when we let the next group in. Open it on a computer to set up your wallet and space.</p>
+            <p>We'll email your code to <b id="access-to"></b>. If lots of people have signed up, it may come when we let the next group in. Open it to set up your wallet and space.</p>
             <p class="fine">Wrong address? <button type="button" class="linkish" id="access-again">Use a different email</button>.</p>
           </div>
         </div>
@@ -606,8 +606,7 @@ ol.steps span{color:var(--ink-2)}
           <li><strong>See it in your space</strong><span>The wallet opens your space, and your badge is there. Check that it's verified (it came from the issuer and hasn't been tampered with), and try sharing it.</span></li>
         </ol>
         <div class="try-notes">
-          <p class="fine" data-ph="tip-same-browser">Tip: sign in on the same computer and browser you used to set up your wallet. That's where your badge is offered.</p>
-          <p class="fine">Already invited? <a href="https://alpha.lcw.app/#/login" target="_blank" rel="noopener" data-ph="wallet-link">Open the alpha wallet</a>. It works best on a computer for now. It's only expected to work with the test badge. Found a problem? <a href="feedback/?from=try-it">Share feedback</a>.</p>
+          <p class="fine">Already invited? <a href="https://alpha.lcw.app/#/login" target="_blank" rel="noopener" data-ph="wallet-link">Open the alpha wallet</a>. It's only expected to work with the test badge. Found a problem? <a href="feedback/?from=try-it">Share feedback</a>.</p>
         </div>
         <div class="ph-block" role="note">
           <ul>
@@ -651,7 +650,7 @@ ol.steps span{color:var(--ink-2)}
           <details class="qa" id="faq-devices">
             <summary><span class="qa-q">Which devices and browsers can I use?</span></summary>
             <div class="qa-a">
-              <p>The wallet runs in your web browser, so there's nothing to install. It works best on a computer for now.</p>
+              <p>The wallet runs in your web browser, on a phone or a computer, so there's nothing to install.</p>
             </div>
           </details>
           <details class="qa" id="faq-passkey">
