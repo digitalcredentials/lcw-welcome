@@ -120,7 +120,10 @@ export function configFromEnv(env = process.env) {
         maxFailures: Number(env.MAX_FAILURES ?? "3"),
         // An invite still unfinished after this long (a timeout, say) is tried again
         staleMinutes: Number(env.STALE_MINUTES ?? "15"),
-        maxBatch: Number(env.MAX_BATCH ?? "100")
+        maxBatch: Number(env.MAX_BATCH ?? "100"),
+        // The welcome site's address, which the invite email links for
+        // feedback; empty for no link. A trailing slash is dropped.
+        welcomeUrl: (env.WELCOME_URL ?? "").trim().replace(/\/+$/, "")
     };
 }
 
@@ -192,7 +195,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
                 codes = made;
             }
             step = "making the email";   // before sending, so an error making it isn't taken for a send that may have gone
-            const message = { to: email, ...inviteEmail(codes) };
+            const message = { to: email, ...inviteEmail(codes, { welcomeUrl: config.welcomeUrl }) };
             step = "sending the email";
             await sendEmail(message);
         } catch (error) {
@@ -315,7 +318,7 @@ export function makeService({ store, mintCode, sendEmail, config, log = console,
         const resends = `resends#${day(now)}`;
         let message;
         try {
-            message = { to: email, ...inviteEmail(row) };
+            message = { to: email, ...inviteEmail(row, { welcomeUrl: config.welcomeUrl }) };
         } catch (error) {
             log.error("INVITE_FAILED: couldn't make a re-send's email:", describeError(error));
             return ok;

@@ -36,7 +36,9 @@ const settings = {
     IP_HOURLY_LIMIT: process.env.IP_HOURLY_LIMIT ?? "8",
     RESEND_GAP_MINUTES: process.env.RESEND_GAP_MINUTES ?? "1",
     RESEND_DAILY_CAP: process.env.RESEND_DAILY_CAP ?? "4",
-    MAX_RESENDS: process.env.MAX_RESENDS ?? "2"
+    MAX_RESENDS: process.env.MAX_RESENDS ?? "2",
+    // The invite email's Share feedback link opens this computer's feedback page. WELCOME_URL= npm run smoke shows the email without it.
+    WELCOME_URL: process.env.WELCOME_URL ?? PAGE
 };
 
 // --- Everything the handlers read, pointed at this computer. Set before they're imported.
@@ -307,7 +309,8 @@ createServer(async (req, res) => {
         if (url.pathname.startsWith("/_smoke")) return await control(req, res, url.pathname);
         if (url.pathname.startsWith("/_wallet")) return send(res, 200, WALLET_STUB, "text/html; charset=utf-8");
         let path = normalize("/" + decodeURIComponent(url.pathname));
-        if (path === "/feedback") return res.writeHead(301, { Location: "/feedback/" }).end();
+        // The query string is kept, as a real host must (README.md), so ?from= reaches the page
+        if (path === "/feedback") return res.writeHead(301, { Location: "/feedback/" + url.search }).end();
         let file = join(DIST, path);
         if (!file.startsWith(DIST)) return res.writeHead(403).end();
         if ((await stat(file)).isDirectory()) file = join(file, "index.html");

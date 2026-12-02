@@ -65,6 +65,8 @@ Each visit to the page makes a reference like `FB-7KQ2MX`, filled in on both for
 | none | Feedback page |
 | anything else | Link: <value>, cut to its first 40 characters |
 
+The alpha's emails link here as `?from=invite-email` (the invite, from `signup/`), `?from=confirm-email` and `?from=ready-email` (lcw-back-end's account emails) and `?from=badge-email` (aws-lambda-issuer's badge email), so they arrive as "Link: invite-email" and so on. Each email links only when its service's `WelcomeUrl` setting is filled in.
+
 These use each form's pre-filled link, so the tester sees them and can change them, but Google receives them as soon as the form opens. Older rows in the Sheet (before the v102 port) say `Feedback page` or `Feedback page: <value>`, and their device has the full browser string and window size. Rows from the v102 port (Nov 30) say `another browser`, `another device` or a versionless `Safari on …` where newer ones say `an unrecognized …`.
 
 If a question on a form is renamed, its entry id stays the same; if one is deleted and added again, update its id here.
@@ -75,6 +77,7 @@ If a question on a form is renamed, its entry id stays the same; if one is delet
 - [ ] Remove the `noindex` meta tag from `src/index.html`, and remove `src/robots.txt`.
 - [ ] Take down the GitHub Pages preview once the page is live at its real address (#9).
 - [ ] Sign-up sends for real: the sign-up service is deployed, and the page is built with `SIGNUP_API` set to its address (#3, #4).
+- [ ] `WelcomeUrl` is set to the welcome page's real address in every service that emails testers: the sign-up service here (the invite), lcw-back-end (the confirm and ready emails) and aws-lambda-issuer (the badge email). It's empty by default, and an email sent without it still goes, with no feedback link. The wallet's own Share feedback link needs lcw-front-end's `VITE_WELCOME_URL` too.
 - [ ] The old shared registration code's row is removed from `pws-coupons`, so only personal codes work (#4).
 - [ ] From the live address, open the feedback page and both forms: the reference, device and "Sent from" are filled in. Send one test feedback and screenshot, check they arrive with the same reference (then delete them).
 - [ ] Link the privacy notice from the feedback Google Form's description.

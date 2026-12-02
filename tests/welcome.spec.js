@@ -583,6 +583,7 @@ test.describe('feedback page', () => {
   for (const [from, label] of [
     ['wallet', 'The wallet'], ['try-it', 'Welcome page, Try it'], ['get-involved', 'Welcome page, Get involved'],
     ['link', 'A shared link'], ['', 'Feedback page'], ['newsletter', 'Link: newsletter'],
+    ['invite-email', 'Link: invite-email'],   // the invite email's Share feedback link (#26)
     ['toString', 'Link: toString'],   // a name every object has is still just a value
     ['x'.repeat(60), 'Link: ' + 'x'.repeat(40)],   // a long one is cut short
     ['y'.repeat(39) + '😀🎉', 'Link: ' + 'y'.repeat(39) + '😀'],   // by characters, so a single-character emoji isn't split (flags and joined emoji still can be)

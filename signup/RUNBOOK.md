@@ -18,6 +18,7 @@ After the first deploy (see README.md):
 - [ ] One real sign-up end to end, with an address you can read, from the live page:
   - the invite arrives from support@lcw.app, and not in spam;
   - its link opens the wallet's register page with the code filled in;
+  - its Share feedback link opens the live feedback page, with "Sent from" filled in as "Link: invite-email" (open the form, don't send it);
   - an account can be made with that code.
 - [ ] Remove that test sign-up from the table (see "Removing someone"), then give its first-100 place back, since removing a row doesn't:
   ```bash
