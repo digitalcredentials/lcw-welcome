@@ -1,6 +1,6 @@
 // The sign-up rules, run against an in-memory store and fake minter and mailer.
 //   cd signup/src && npm test
-import { makeService, describeError } from "../service.mjs";
+import { makeService, describeError, configFromEnv } from "../service.mjs";
 import { inviteEmail } from "../email.mjs";
 import { memoryStore, fakeMinter, fakeMailer, quietLog, manualClock, checker, asTerminal, kept } from "./helpers.mjs";
 
@@ -1053,10 +1053,48 @@ for (const [label, how, counted] of sendFailures) {
     check("with no expiry date, the HTML is item 6's wording without the date sentence", JSON.stringify(blocks(noDateToo.html)) === JSON.stringify(["Learner Credential Wallet", ...item6("")]), blocks(noDateToo.html));
     check("the text keeps the old draft's wording out", !/sets up one wallet|on a computer/i.test(message.text));
     check("the HTML keeps the old draft's wording out", !/sets up one wallet|on a computer|&middot; Learner Credential Wallet/i.test(message.html));
-    check("the HTML has one link, the button (Share feedback isn't a link; no terms or privacy links yet)", (message.html.match(/<a /g) ?? []).length === 1);
+    check("with no welcome site address, the HTML has one link, the button (Share feedback names the wallet's button; no terms or privacy links yet)", (message.html.match(/<a /g) ?? []).length === 1);
     check("the text names no terms or privacy notice yet", !/terms of use|privacy notice/i.test(message.text));
+
+    // With the welcome site's address: "Share feedback" links its feedback page, and the
+    // sentence no longer waits for the person to be in the wallet (#26)
+    const welcomeUrl = "https://welcome.example.org";
+    const feedbackUrl = "https://welcome.example.org/feedback?from=invite-email";
+    const linked = inviteEmail({ code: "LCW-ABC", link: "https://wallet.example.org/#/register?code=LCW-ABC", expiresAt: "2027-03-01T00:00:00.000Z" }, { welcomeUrl });
+    const linkedLines = withDate.map((line) => line.startsWith("Once you're in") ? "If anything goes wrong, even before your wallet is set up, tell us: Share feedback." : line);
+    check("with a welcome site address, the text is item 6's wording with the feedback page's address",
+        linked.text === asText(linkedLines).replace("tell us: Share feedback.", `tell us: ${feedbackUrl}`), linked.text);
+    check("with a welcome site address, the HTML shows item 6's wording with a Share feedback link", JSON.stringify(blocks(linked.html)) === JSON.stringify(["Learner Credential Wallet", ...linkedLines]), blocks(linked.html));
+    check("...which opens the feedback page, recorded as from the invite email", linked.html.includes(`<a href='${feedbackUrl}' style='font-weight:600;'>Share feedback</a>.`));
+    check("...and is the HTML's second link, after the button", (linked.html.match(/<a /g) ?? []).length === 2 && linked.html.indexOf(">Set up your wallet</a>") < linked.html.indexOf(">Share feedback</a>"));
+    check("...and the email no longer asks the person to be in the wallet first", !/once you're in/i.test(linked.text + linked.html));
+    check("an empty welcome site address leaves the link out", inviteEmail({ code: "C", link: "L" }, { welcomeUrl: "" }).text.includes("Once you're in, use the Share feedback button"));
+    check("the HTML escapes the welcome site address", inviteEmail({ code: "C", link: "L" }, { welcomeUrl: "https://w.example/a'b&c" }).html.includes("href='https://w.example/a&#39;b&amp;c/feedback?from=invite-email'"));
     const odd = inviteEmail({ code: "<b>&'\"", link: "https://w.example/?a=1&b='x'", expiresAt: "2027-03-01T00:00:00.000Z" });
     check("the HTML escapes the code and the link", odd.html.includes("&lt;b&gt;&amp;&#39;&quot;") && !odd.html.includes("<b>&'") && odd.html.includes("href='https://w.example/?a=1&amp;b=&#39;x&#39;'"));
+}
+
+// --- The welcome site's address reaches every invite email: the first one, a re-send and "invite the next N"
+{
+    const t = setup({ autoInviteLimit: 1, welcomeUrl: "https://welcome.example.org" });
+    await t.signUp(person(1));
+    await t.signUp(person(2));
+    t.clock.advance(61 * 60_000);
+    await t.signUp(person(1));
+    await t.service.inviteNext({ count: 1 });
+    const sent = t.sendEmail.sent;
+    check("the first invite, the re-send and the invite from \"invite the next N\" each link the feedback page",
+        sent.length === 3 && sent.every((m) => m.text.includes("https://welcome.example.org/feedback?from=invite-email") && m.html.includes(">Share feedback</a>")),
+        sent.map((m) => [m.to, m.text.includes("from=invite-email")]));
+    const plain = setup();
+    await plain.signUp(person(1));
+    check("with no welcome site address set, the invite names the wallet's button", plain.sendEmail.sent[0].text.includes("Once you're in, use the Share feedback button"));
+}
+
+// --- The welcome site's address from the environment
+{
+    check("WELCOME_URL is read, without a trailing slash", configFromEnv({ WELCOME_URL: " https://welcome.example.org/ " }).welcomeUrl === "https://welcome.example.org");
+    check("no WELCOME_URL, or an empty one, is no address", configFromEnv({}).welcomeUrl === "" && configFromEnv({ WELCOME_URL: "" }).welcomeUrl === "");
 }
 
 done();

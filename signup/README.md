@@ -10,6 +10,7 @@ The back end for the welcome page's early-access form (#3, #4). It keeps the sig
 - **One run of "invite the next N" at a time.** A run takes a lock (the `invite-run` row in the counters table) and frees it when done; a second run meanwhile answers "a run is already going" and invites nobody. The same row keeps the last run: when it started and finished, who started it (`startedBy`), and its answer, so the admin console can show it. Lambda never retries a run, as each retry would invite another N. See "Inviting the next group" below.
 - **Each invite** asks lcw-back-end's `POST /registration-codes` for a code, then emails the link it answers from `support@lcw.app`. The link opens the wallet's register page with the code filled in. A code is used up when an account made with it is confirmed, and works for 90 days (lcw-back-end's settings).
 - **Signing up again with the same email** re-sends the same code, at most once an hour and 3 times in all (`MaxResends`). A new code is never made, even after the old one expires: that would let one address set up a second wallet. Once the code has expired, signing up again sends nothing; they email support for a new one, as the wallet's register page already says. (A code made on a try that never finished, and expired before the invite went, is replaced.)
+- **The invite email's "Share feedback" links the welcome page's feedback page**, `<WelcomeUrl>/feedback?from=invite-email`, which records it as "Link: invite-email". It's for anyone whose set-up goes wrong before they reach the wallet's own Share feedback button. With `WelcomeUrl` empty (the default), the email names that button instead, with no link.
 - **The invite email holds nothing typed into the form**, not even the name. Anyone can sign up any address, so anything typed there would let a stranger send their own words from support@lcw.app.
 - **Every accepted sign-up gets the same answer** (`202 { ok: true }`), so the form can't be used to find out who has signed up.
 - **If an invite fails** (making the code or sending the email), the person goes back to their place in the queue and the team is alerted. A code is kept as soon as it's made, so trying again sends that same code. If a re-send fails, or hits the daily cap, its time is undone, so signing up again later isn't blocked for an hour.
@@ -78,7 +79,7 @@ The page's side is tested with the rest of the page (`npm test` at the top of th
 - **The page:** http://localhost:4600. Sign up as you would.
 - **The control panel:** http://localhost:4600/_smoke. It shows the table, every email SES was asked to send (open one to see it as it would arrive), and the log, with the lines that alert the team in red. Its buttons run "invite the next N" (and its dry run) as the terminal does, start it in the background as the admin console will, make code-making slow or fail, take the sign-up API down, and reset everything. It also shows the `invite-run` row: the run going now, or the last one.
 
-Its settings are small, so each rule shows up within a few sign-ups: 2 invited straight away, 6 invite emails a day, 8 sign-ups an hour from one network, a re-send after 1 minute, 4 re-sends a day, and 2 re-sends per address. Each can be changed, for example `AUTO_INVITE_LIMIT=5 npm run smoke`. The stand-in SES refuses any address starting `refused` (`refused1@example.org`, say), to show an address being set aside as `failed` after 3 tries. Ctrl+C stops it and removes its Docker container.
+Its settings are small, so each rule shows up within a few sign-ups: 2 invited straight away, 6 invite emails a day, 8 sign-ups an hour from one network, a re-send after 1 minute, 4 re-sends a day, and 2 re-sends per address. Each can be changed, for example `AUTO_INVITE_LIMIT=5 npm run smoke`. The invite email's Share feedback link opens the local feedback page; `WELCOME_URL= npm run smoke` shows the email with no welcome site address set. The stand-in SES refuses any address starting `refused` (`refused1@example.org`, say), to show an address being set aside as `failed` after 3 tries. Ctrl+C stops it and removes its Docker container.
 
 ## Deploy
 
@@ -94,7 +95,7 @@ sam build
 sam deploy --guided   # once; it asks for each parameter and saves the answers to samconfig.toml
 ```
 
-Parameters to check: `AllowedOrigins` (the welcome page's real address), `RegistrationCodesUrl` (lcw-back-end's `RegistrationCodesUrl` output for that environment; it has no default, so it can't point at the wrong environment by mistake), and `AlertEmail`. After the first deploy, confirm the subscription email AWS sends to `AlertEmail`.
+Parameters to check: `AllowedOrigins` (the welcome page's real address), `WelcomeUrl` (the same address, so the invite email links its feedback page; left empty, the email still goes, without the link), `RegistrationCodesUrl` (lcw-back-end's `RegistrationCodesUrl` output for that environment; it has no default, so it can't point at the wrong environment by mistake), and `AlertEmail`. After the first deploy, confirm the subscription email AWS sends to `AlertEmail`.
 
 Then build the page with the stack's `SignupUrl` output:
 

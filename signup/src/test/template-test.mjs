@@ -21,4 +21,15 @@ check("MaximumEventAgeInSeconds: 60 (a held-back start is dropped after a minute
 check("Timeout: 900 (the run's lock is held up to 15 minutes and a minute more)", setting("Timeout") === "900");
 check("the counters table's name is an output, for the admin console", /^  CountersTableName:\s*$/m.test(template) && template.includes("Value: !Ref CountersTable"));
 
+// The welcome site's address, which the invite email links for feedback (#26). CloudFormation
+// checks AllowedPattern as a Java regex; this pattern means the same in JavaScript.
+const welcome = template.match(/^  WelcomeUrl:\n((?:    .*\n|      .*\n)+)/m)?.[1] ?? "";
+const pattern = welcome.match(/^    AllowedPattern: (.+)$/m)?.[1];
+const allows = (value) => new RegExp(pattern).test(value);
+check("the template has a WelcomeUrl parameter, empty by default", /^    Default: ''$/m.test(welcome));
+check("WelcomeUrl reaches the functions as WELCOME_URL", /^        WELCOME_URL: !Ref WelcomeUrl$/m.test(template));
+check("WelcomeUrl allows empty and an https:// address", Boolean(pattern) && allows("") && allows("https://welcome.alpha.lcw.app") && allows("https://example.org/welcome"));
+check("WelcomeUrl refuses http://, a trailing slash, a query, a fragment, a quotation mark, an apostrophe or a space",
+    Boolean(pattern) && !["http://welcome.alpha.lcw.app", "https://welcome.alpha.lcw.app/", "https://a.example/?x=1", "https://a.example/#home", "https://a.example/'x", 'https://a.example/"x', "https://a.example/<x", "https://a .example", "https://"].some(allows));
+
 done();

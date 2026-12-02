@@ -11,6 +11,16 @@ Parameters:
     Type: CommaDelimitedList
     Description: The addresses the welcome page is served from, which are the only pages allowed to call POST /signup (CORS). No trailing slash.
     Default: https://welcome.alpha.lcw.app
+  WelcomeUrl:
+    Type: String
+    Description: >-
+      The welcome page's address, without a trailing slash. The invite email
+      links its feedback page (/feedback?from=invite-email). Empty: the email
+      names the wallet's Share feedback button instead, with no link. Set it
+      to the welcome page's real address before inviting anyone.
+    Default: ''
+    AllowedPattern: ^(https://[^\s"'<>&\\?#]*[^\s"'<>&\\?#/])?$
+    ConstraintDescription: must be empty or an https:// address with no trailing slash, query (?), fragment (#), quotation mark or apostrophe
   RegistrationCodesUrl:
     Type: String
     Description: lcw-back-end's POST /registration-codes (its RegistrationCodesUrl output) for this environment. No default, so a deploy can't send the API key to another environment's address by mistake.
@@ -66,6 +76,7 @@ Globals:
         REGISTRATION_CODES_URL: !Ref RegistrationCodesUrl
         API_KEY_PARAMETER: !Ref RegistrationCodeApiKeyParameter
         FROM_EMAIL: !Ref FromEmail
+        WELCOME_URL: !Ref WelcomeUrl
         AUTO_INVITE_LIMIT: !Ref AutoInviteLimit
         DAILY_EMAIL_CAP: !Ref DailyEmailCap
         IP_HOURLY_LIMIT: !Ref IpHourlyLimit
