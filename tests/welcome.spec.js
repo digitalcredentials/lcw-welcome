@@ -108,16 +108,75 @@ test.describe('welcome page', () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  test('the comparison steps through and starts over', async ({ page, context }) => {
+  test('How it works goes from its intro straight to the four ideas, with no app-shuts-down comparison', async ({ page, context }) => {
     await guard(context);
     await page.goto('/');
-    await page.click('#ax-btn');
-    await expect(page.locator('#ax-step')).toHaveText('Step 2 of 3');
-    await page.click('#ax-btn');
-    await expect(page.locator('#ax-step')).toHaveText('Step 3 of 3');
-    await expect(page.locator('#ax-btn')).toBeHidden();
-    await page.click('#ax-reset');
-    await expect(page.locator('#ax-step')).toHaveText('Step 1 of 3');
+    await expect(page.locator('#ax, #ax-btn, .ax-card')).toHaveCount(0);
+    await expect(page.locator('#idea .sec-body > p').first()).toHaveText("Learner Credential Wallet keeps your credentials in a Portable Web Space: storage that belongs to you. Your wallet opens that space. Think of email: a provider stores your mail, but the mail belongs to you. You can read your mail in any mail app, or move your mailbox to another provider. For the alpha, we keep your space on our servers. Choosing where it's kept comes next.");
+    await expect(page.locator('#idea .sub-head h3')).toHaveText(['Four ideas guide the work']);   // the only part left after the intro
+    expect(await page.evaluate(() => /shuts down/i.test(document.body.textContent))).toBe(false);
+  });
+
+  test('the How it works diagram still plays through once it is in view', async ({ page, context }) => {
+    await guard(context);
+    await page.goto('/');
+    await expect(page.locator('.flow')).toHaveClass(/\bis-armed\b/);
+    await page.locator('.flow').scrollIntoViewIfNeeded();
+    await expect(page.locator('.flow [data-seq="6"]')).toHaveClass(/\bon\b/, { timeout: 8000 });
+    await expect(page.locator('.flow .f-ok')).toHaveClass(/\bon\b/);
+  });
+
+  test('with reduced motion, the diagram shows its final state straight away', async ({ browser }) => {
+    const context = await browser.newContext({ reducedMotion: 'reduce' });
+    await guard(context);
+    const page = await context.newPage();
+    const errors = trackErrors(page);
+    await page.goto('/');
+    await expect(page.locator('.flow')).not.toHaveClass(/\bis-armed\b/);
+    expect(errors).toEqual([]);
+    await context.close();
+  });
+
+  test('says what prototype v111 says', async ({ page, context }) => {
+    await guard(context);
+    await page.goto('/');
+    await expect(page.locator('.hero .tagline')).toHaveText('Open your credentials in your browser, and share only what you choose.');
+    await expect(page.locator('.status')).toHaveText('Alpha: an early test version. Try it with our test badge, not your real credentials. When the alpha ends, your account and everything in it are deleted. The wallet works best on a computer for now.');
+    await expect(page.locator('#idea .sec-body > p.fine')).toHaveText('As of December 2026.');
+    await expect(page.locator('#faq-alpha .qa-a p').first()).toHaveText("The alpha is an early test version of Learner Credential Wallet. Use it with the test badge we send you, to see how the wallet and your Portable Web Space work together. Don't use it for your real credentials: it may stop working, and when the alpha ends, your account and everything in it are deleted. We'll email you the date well in advance, so you can download a copy first. A version you can use for your real credentials is planned for early 2027.");
+    await expect(page.locator('#faq-alpha [data-ph="real-credentials-date"]')).toHaveCount(1);
+    await expect(page.locator('.tool.code > p').first()).toHaveText('The repositories behind the alpha, all public on GitHub and MIT licensed.');
+    // "How to take part, to come." is a note to the team in the prototype, so testers don't see it
+    // (their placeholders are empty markers where that sentence will go)
+    await expect(page.locator('p:has(> [data-ph="vendors-how"])')).toHaveText('If you issue credentials or build the systems that do, we want to help you succeed. Vendor testing starts in spring.');
+    await expect(page.locator('p:has(> [data-ph="partners-how"])')).toHaveText('Want to explain this to the learners you work with, or follow along as it grows?');
+  });
+
+  test('the Alpha badge is terracotta with white text (5.2:1), and smaller on phones', async ({ page, context }) => {
+    await guard(context);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/');
+    const badge = page.locator('.site-header .alpha-badge');
+    await expect(badge).toHaveCSS('background-color', 'rgb(171, 85, 42)');
+    await expect(badge).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(badge).toHaveCSS('font-size', '13px');
+    await page.setViewportSize({ width: 390, height: 900 });
+    await expect(badge).toHaveCSS('font-size', '11px');   // smaller on a phone, so the name still fits
+  });
+
+  test('the tip and "Already invited?" sit together as one block of small print under the steps', async ({ page, context }) => {
+    await guard(context);
+    await page.goto('/');
+    const notes = page.locator('#try ol.steps + .try-notes > p.fine');
+    await expect(notes).toHaveCount(2);
+    await expect(notes.nth(1)).toContainText('Already invited?');
+    // 6px between the two lines, and more than that above them, so they read as one block apart from the steps
+    const gaps = await page.evaluate(() => {
+      const [tip, invited] = [...document.querySelectorAll('#try .try-notes > p')].map(p => p.getBoundingClientRect());
+      return { between: invited.top - tip.bottom, above: tip.top - document.querySelector('#try ol.steps').getBoundingClientRect().bottom };
+    });
+    expect(gaps.between).toBeCloseTo(6, 0);
+    expect(gaps.above).toBeGreaterThan(gaps.between);
   });
 
   test('the phone menu opens and closes on a link', async ({ page, context }) => {

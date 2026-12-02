@@ -31,7 +31,7 @@ lcwToFeedback();
 @font-face{font-family:"Figtree";font-style:italic;font-weight:400;font-display:swap;src:url(fonts/figtree-italic-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
 /* Layout: shares dccommons.org's colors and type, but not its page grammar, so the two sites
    read as related but distinct. A wide hero (text beside a simplified wallet screen sitting on Maya's
-   space) with an indigo-outlined status box; the interactive comparison (an app's account vs Maya's own space) sits in How it works, then sections as alternating bands (white, wash), each with its
+   space) with an indigo-outlined status box, then sections as alternating bands (white, wash), each with its
    title above the content in one centered column. No side rail, no hairlines between sections.
    A learning page first (what a Portable Web Space is), with one hands-on path (the test badge).
    Light only, by choice, as on dccommons.org: the kit's full-color logo is specified for white grounds.
@@ -46,6 +46,7 @@ lcwToFeedback();
   --indigo:#293F7D;
   --indigo-deep:#182C5D;
   --green:#3B7A44;
+  --alpha:#AB552A;
   --issuer:#781E2D;
   --issuer-2:#2A7778;
   --focus:#293F7D;
@@ -84,8 +85,9 @@ p{margin:0}
 .brand-name{font-weight:700;font-size:1.0625rem;line-height:1.2;letter-spacing:-.005em}
 .brand-stage{display:block;font-size:.8125rem;font-weight:600;color:var(--ink-2);letter-spacing:.01em}
 .brand-line{display:block}
-/* the stage flag: a solid pill in the accent color, white text well past AA */
-.alpha-badge{display:inline-block;margin-left:4px;vertical-align:2px;font-size:.6875rem;font-weight:700;line-height:1;letter-spacing:.08em;text-transform:uppercase;padding:4px 8px 3px;border-radius:999px;background:var(--indigo);color:#fff;white-space:nowrap}
+/* the stage flag: a solid terracotta pill (from the DCC logo kit), white text at 5.2:1 */
+.alpha-badge{display:inline-block;margin-left:6px;vertical-align:2px;font-size:.8125rem;font-weight:800;line-height:1;letter-spacing:.08em;text-transform:uppercase;padding:5px 10px 4px;border-radius:999px;background:var(--alpha);color:#fff;white-space:nowrap}
+@media (max-width:520px){.alpha-badge{font-size:.6875rem;padding:4px 8px 3px;margin-left:4px}}
 @media (max-width:360px){.brand-stage{font-size:.75rem;letter-spacing:0}}
 .site-nav{display:flex;align-items:center;gap:6px 26px;font-size:var(--step--1);font-weight:500}
 .site-nav a{color:var(--ink);text-decoration:none;display:inline-block;padding-block:12px}
@@ -172,100 +174,11 @@ h3{font-size:var(--step-1);line-height:1.3}
 .wa-card .wa-open{align-self:flex-start;margin-top:3px;font-size:.625rem;font-weight:600;color:var(--ink);border:1px solid #C9CFDB;border-radius:5px;padding:2px 7px}
 @media (max-width:440px){.wa-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wa-card:nth-child(3){display:none}}
 
-/* How it works: an intro, then two parts with the same shape (a heading, a lead, a full-width panel):
-   why a Portable Web Space (the interactive comparison), and the four ideas (the diagram and cards) */
+/* How it works: an intro, then the four ideas (a heading, the diagram and cards) */
 .sub{display:flex;flex-direction:column;gap:16px;margin-top:18px}
 .sub-head{display:flex;flex-direction:column;gap:8px}
 .sub-head h3{font-size:var(--step-1);font-weight:650}
-.sub-head p{max-width:none}
-.sub .ax-card{padding:22px 24px}
-.sub .ax-grid{gap:16px 48px}
-@media (max-width:440px){.sub .ax-card{padding:14px}.sub .ax-grid{gap:12px 20px}}
 
-/* what it is: the interactive comparison (an app's account vs Maya's own space) */
-.ax-card{background:var(--paper);border:1px solid var(--rule);border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0}
-.ax-grid{position:relative;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px;align-items:stretch}
-.ax-grid::before{content:"";position:absolute;top:0;bottom:0;left:50%;border-left:1px solid var(--rule)}
-/* phones: keep the two columns side by side, so both outcomes stay in view beside the button */
-@media (max-width:440px){
-  .ax-card{padding:14px}
-  .ax-grid{gap:12px 20px}
-  .ax-slot{min-height:150px}
-  .ax .ax-cr{grid-template-columns:minmax(0,1fr);padding:6px 7px}
-  .ax .ax-cr svg,.ax .ax-cr .ax-ring{display:none}
-  .ax .ax-cr i{grid-column:1}
-  .ax-appbar .ax-dots{display:none}
-}
-.ax-col{display:flex;flex-direction:column;gap:8px;min-width:0}
-.ax-h{font-size:.75rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
-.ax-slot{position:relative;min-height:190px;flex:1}
-.ax-app{border:1.5px solid #8E97AE;border-radius:10px;overflow:hidden;background:var(--paper)}
-.ax-appbar{display:flex;align-items:center;gap:6px;padding:6px 10px;background:#EEF0F4;border-bottom:1px solid var(--rule);font-size:.75rem;font-weight:650;color:var(--ink-2)}
-.ax-dots{display:flex;gap:3px}.ax-dots i{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.45}
-.ax-list{display:flex;flex-direction:column;gap:6px;padding:8px}
-.ax-cr{display:grid;grid-template-columns:auto minmax(0,1fr);gap:0 9px;align-items:center;padding:6px 8px;border:1px solid var(--rule);border-radius:6px;background:var(--paper)}
-.ax-cr svg{grid-row:1/span 2;width:26px;height:26px;color:var(--issuer)}
-.ax-ring{grid-row:1/span 2;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:var(--issuer-2);border:2px solid currentColor;box-shadow:inset 0 0 0 2px var(--paper),inset 0 0 0 3px currentColor;font-size:7.5px;font-weight:800}
-.ax-cr b{font-size:.8125rem;font-weight:650;line-height:1.25;min-width:0}
-.ax-cr i{font-style:normal;font-size:.75rem;color:var(--ink-2);grid-column:2;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ax-wallet{border:1.5px solid var(--indigo);border-radius:10px;background:var(--indigo);color:#fff;font-size:.75rem;font-weight:650;padding:6px 10px}
-.ax-alt{display:none}
-.ax-open{margin-top:8px;display:flex;flex-direction:column;gap:4px}
-.ax-sub{font-size:.75rem;font-weight:600;color:var(--ink-2)}
-.ax-space{border:2px solid var(--indigo-deep);border-radius:12px;background:var(--wash);padding:8px;display:flex;flex-direction:column;gap:6px}
-.ax-space-h{font-size:.8125rem;font-weight:700;color:var(--indigo-deep);padding:0 2px}
-.ax-space .ax-list{padding:0}
-.ax-gone{position:absolute;inset:0;border:1.5px dashed #8E97AE;border-radius:10px;display:grid;place-items:center;text-align:center;padding:12px;font-size:.8125rem;color:var(--ink-2);opacity:0;pointer-events:none;background:#FAFAFB}
-.ax-app,.ax-open,.ax-gone{transition:opacity .45s ease,transform .45s ease}
-.ax-wallet{transition:background-color .45s ease,color .45s ease,border-color .45s ease}
-.ax.removed .ax-left .ax-app{opacity:0;transform:translateY(10px) scale(.97)}
-.ax.removed .ax-left .ax-gone{opacity:1}
-.ax.removed .ax-right .ax-open{opacity:0;transform:translateY(6px)}
-.ax.back .ax-right .ax-open{opacity:1;transform:none}
-.ax.back .ax-right .ax-wallet{background:#F6E7DD;color:#7A3A14;border-color:#C9875E}
-.ax.back .ax-main{display:none}
-.ax.back .ax-alt{display:inline}
-.ax-note{font-size:.8125rem;line-height:1.4;color:var(--ink-2);min-height:3em}
-.ax-note b{color:var(--indigo-deep)}
-.ax-note.bad b{color:#8A2626}
-.ax-note.good b{color:var(--green)}
-.ax-q{font-size:.9375rem;font-weight:650;color:var(--indigo-deep);line-height:1.35}
-.ax-goal{display:none;font-size:.875rem;color:var(--ink);background:var(--wash);border:1px dashed var(--note-rule);border-radius:6px;padding:8px 10px}
-.ax-goal.on{display:block}
-.ax-controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.ax-btn{font:inherit;font-size:.875rem;font-weight:600;padding:7px 14px;border-radius:4px;border:1.5px solid var(--indigo);background:var(--paper);color:var(--indigo);cursor:pointer}
-.ax-btn:hover{background:var(--wash);color:var(--indigo-deep)}
-.ax-btn[hidden],.ax-reset[hidden]{display:none}
-.ax-reset{font:inherit;font-size:.875rem;font-weight:600;color:var(--indigo);background:none;border:0;padding:6px 2px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
-.ax-step{font-size:.75rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
-@media (prefers-reduced-motion:reduce){.ax-app,.ax-open,.ax-wallet,.ax-gone{transition:none}}
-/* Maya's side: the wallet is a tab on the space's edge. Step 2 lifts it off; step 3 snaps another one on */
-.ax-space.has-tab{position:relative;margin-top:14px;padding-top:21px}  /* room under the tab, so it never touches the heading */
-.ax-left .ax-app{margin-top:14px}
-.ax-left .ax-gone{top:14px}
-/* steady height: every step keeps the same size. The note box is always there (a hint in step 1, the caveat after),
-   both texts share one grid cell so the box is as tall as the longer one; both boxes fill their column; the button row keeps its height */
-.ax-slot{display:flex;flex-direction:column}
-.ax-left .ax-app{flex:1}
-.ax-space.has-tab{flex:1}
-.ax-msg{display:grid;align-items:center;font-size:.875rem;background:var(--wash);border:1px dashed var(--note-rule);border-radius:6px;padding:8px 10px}
-.ax-msg > p{grid-area:1/1}
-.ax-msg .ax-goal{display:block;visibility:hidden;background:none;border:0;padding:0;border-radius:0}
-.ax-msg .ax-goal.on{visibility:visible}
-.ax-hint{color:var(--ink-2)}
-.ax-goal.on + .ax-hint{visibility:hidden}
-.ax-controls{min-height:2.5rem}
-@media (max-width:520px){.ax-controls{min-height:4.25rem;align-content:flex-start}.ax-note{min-height:4.2em}}
-@media (max-width:340px){.ax-controls{min-height:5.2rem}}
-.ax-space.has-tab .ax-open{position:absolute;top:-13px;right:12px;margin:0;display:block}
-.ax-space.has-tab .ax-wallet{display:inline-block;border-radius:6px;padding:3px 10px;font-size:.6875rem;line-height:1.5;white-space:nowrap}
-.ax-short{display:none}
-.ax.removed .ax-right .ax-space.has-tab .ax-open{opacity:0;transform:translateY(-8px)}
-.ax.back .ax-right .ax-space.has-tab .ax-open{opacity:1;transform:none}
-@media (max-width:520px){.ax-long{display:none}.ax-short{display:inline}.ax-space.has-tab .ax-open{right:8px}}
-
-
-/* what it is */
 /* what it is: one diagram across the width, then four short cards numbered to match */
 .cn{flex:none;display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--indigo-deep);color:#fff;font-size:.75rem;font-weight:700;font-variant-numeric:tabular-nums}
 .flow{margin:0;background:var(--paper);border:1px solid var(--rule);border-radius:10px;padding:22px 24px;display:flex;flex-direction:column;gap:18px}
@@ -392,6 +305,9 @@ ol.steps li:not(:last-child)::after{content:"";position:absolute;top:19px;left:4
 ol.steps li:last-child::after{content:"";position:absolute;top:19px;left:46px;right:0;height:2px;background:linear-gradient(90deg,var(--rule),transparent)}
 ol.steps strong{color:var(--indigo-deep);font-weight:650}
 ol.steps span{color:var(--ink-2)}
+/* the tip and the "Already invited?" line read as one block of small print under the steps */
+.try-notes{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.try-notes p{margin:0}
 @media (max-width:960px){
   ol.steps{grid-template-columns:minmax(0,1fr);gap:18px}
   ol.steps li{display:grid;grid-template-columns:38px minmax(0,1fr);gap:2px 14px}
@@ -548,7 +464,7 @@ ol.steps span{color:var(--ink-2)}
     <div class="wrap hero-grid">
       <div class="hero-text">
         <h1 id="hero-h">Your credentials, in a space you own</h1>
-        <p class="tagline">Built so your credentials stay yours, even if an app shuts down.</p>
+        <p class="tagline">Open your credentials in your browser, and share only what you choose.</p>
         <p class="lead">Learner Credential Wallet keeps your digital diplomas, certificates, and badges in a personal Portable Web Space: <strong>storage that belongs to you, not to the app</strong>.</p>
         <div class="actions">
           <a class="btn btn-secondary" href="#idea">How it works</a>
@@ -575,7 +491,7 @@ ol.steps span{color:var(--ink-2)}
       </figure>
 
       <div class="status" role="note">
-        <p><b>Alpha: an early test version.</b> <span data-ph="alpha-status">Try the wallet with our test badge, not your real credentials. Things may go wrong while it runs, and when the alpha ends, every account and everything in it is deleted.</span> <span data-ph="alpha-end-date">End date to come.</span> The wallet works best on a computer for now. <span data-ph="real-credentials-date">A version for your real credentials is planned for early 2027.</span></p>
+        <p><b>Alpha: an early test version.</b> <span data-ph="alpha-status">Try it with our test badge, not your real credentials. When the alpha ends, your account and everything in it are deleted.</span> The wallet works best on a computer for now.</p>
       </div>
     </div>
   </section>
@@ -584,53 +500,7 @@ ol.steps span{color:var(--ink-2)}
     <div class="wrap sec">
       <div class="sec-head"><h2 id="idea-h">How it works</h2></div>
       <div class="sec-body">
-        <p>Most wallet apps keep your credentials in an account the app controls, so if the app shuts down, you can lose access to your credentials. Learner Credential Wallet keeps your credentials in a <strong>Portable Web Space</strong> instead: storage that belongs to you, not to the app. Your <strong>wallet</strong> opens that space. Think of email: a provider stores your mail, but the mail belongs to you. You can read your mail in any mail app, or move your mailbox to another provider. For the alpha, we keep your space on our servers, and you can also open it with another wallet built for Portable Web Spaces. Choosing where your space is kept comes next.</p>
-        <div class="sub">
-          <div class="sub-head">
-            <h3 id="ax-q">What happens to Maya's credentials if the app shuts down?</h3>
-          </div>
-        <div class="ax-card" role="group" aria-labelledby="ax-q">
-          <div class="ax" id="ax">
-            <div class="ax-grid">
-              <div class="ax-col ax-left">
-                <span class="ax-h">In an app's account</span>
-                <div class="ax-slot">
-                  <div class="ax-app">
-                    <div class="ax-appbar"><span class="ax-dots"><i></i><i></i><i></i></span>A wallet app</div>
-                    <div class="ax-list">
-                      <div class="ax-cr"><svg viewBox="0 0 120 120" aria-hidden="true"><use href="#seal-riverbend"/></svg><b>Data Analysis</b><i>Riverbend</i></div>
-                      <div class="ax-cr"><span class="ax-ring" aria-hidden="true">LSI</span><b>CPR and First Aid</b><i>Lakeview</i></div>
-                    </div>
-                  </div>
-                  <div class="ax-gone">Her credentials were in the app's account.</div>
-                </div>
-                <p class="ax-note" id="ax-note-l"></p>
-              </div>
-              <div class="ax-col ax-right">
-                <span class="ax-h">In Maya's own space</span>
-                <div class="ax-slot">
-                  <div class="ax-space has-tab">
-                    <div class="ax-open"><span class="ax-wallet"><span class="ax-main"><span class="ax-long">Opened with a wallet app</span><span class="ax-short">A wallet app</span></span><span class="ax-alt"><span class="ax-long">Opened with another wallet</span><span class="ax-short">Another wallet</span></span></span></div>
-                    <span class="ax-space-h">Maya's Portable Web Space</span>
-                    <div class="ax-list">
-                      <div class="ax-cr"><svg viewBox="0 0 120 120" aria-hidden="true"><use href="#seal-riverbend"/></svg><b>Data Analysis</b><i>Riverbend</i></div>
-                      <div class="ax-cr"><span class="ax-ring" aria-hidden="true">LSI</span><b>CPR and First Aid</b><i>Lakeview</i></div>
-                    </div>
-                  </div>
-                </div>
-                <p class="ax-note" id="ax-note-r"></p>
-              </div>
-            </div>
-          </div>
-          <div class="ax-msg"><p class="ax-goal" id="ax-goal">One caveat for the alpha: we keep all spaces on our servers, and we delete them when the alpha ends.</p><p class="ax-hint">Press the button to see what happens on each side.</p></div>
-          <div class="ax-controls">
-            <button type="button" class="ax-btn" id="ax-btn">The app shuts down</button>
-            <button type="button" class="ax-reset" id="ax-reset" hidden>Start over</button>
-            <span class="ax-step" id="ax-step">Step 1 of 3</span>
-            <p class="sr-only" id="ax-live" aria-live="polite"></p>
-          </div>
-        </div>
-        </div>
+        <p>Learner Credential Wallet keeps your credentials in a <strong>Portable Web Space</strong>: storage that belongs to you. Your <strong>wallet</strong> opens that space. Think of email: a provider stores your mail, but the mail belongs to you. You can read your mail in any mail app, or move your mailbox to another provider. For the alpha, we keep your space on our servers. Choosing where it's kept comes next.</p>
         <div class="sub">
           <div class="sub-head"><h3 id="ideas-h">Four ideas guide the work</h3></div>
         <figure class="flow" role="img" aria-label="How the four ideas fit together: issuers send credentials into Maya's space, her wallet opens it, and she shares one certificate with a hiring manager">
@@ -688,7 +558,7 @@ ol.steps span{color:var(--ink-2)}
           </li>
         </ul>
         </div>
-        <p class="fine">As of November 2026.</p>
+        <p class="fine">As of December 2026.</p>
       </div>
     </div>
   </section>
@@ -735,8 +605,10 @@ ol.steps span{color:var(--ink-2)}
           <li><strong>Get your test badge</strong><span>The wallet offers you a test badge. Say yes, and we email you a link that adds it to your space.</span></li>
           <li><strong>See it in your space</strong><span>The wallet opens your space, and your badge is there. Check that it's verified (it came from the issuer and hasn't been tampered with), and try sharing it.</span></li>
         </ol>
-        <p class="fine" data-ph="tip-same-browser">Tip: sign in on the same computer and browser you used to set up your wallet. That's where your badge is offered.</p>
-        <p class="fine">Already invited? <a href="https://alpha.lcw.app/#/login" target="_blank" rel="noopener" data-ph="wallet-link">Open the alpha wallet</a>. It works best on a computer for now. It's only expected to work with the test badge. Found a problem? <a href="feedback/?from=try-it">Share feedback</a>.</p>
+        <div class="try-notes">
+          <p class="fine" data-ph="tip-same-browser">Tip: sign in on the same computer and browser you used to set up your wallet. That's where your badge is offered.</p>
+          <p class="fine">Already invited? <a href="https://alpha.lcw.app/#/login" target="_blank" rel="noopener" data-ph="wallet-link">Open the alpha wallet</a>. It works best on a computer for now. It's only expected to work with the test badge. Found a problem? <a href="feedback/?from=try-it">Share feedback</a>.</p>
+        </div>
         <div class="ph-block" role="note">
           <ul>
             <li><span data-ph="notice-offline">We don't plan to change or reset the alpha while it runs, but we may take it offline if something goes seriously wrong.</span></li>
@@ -759,7 +631,7 @@ ol.steps span{color:var(--ink-2)}
           <details class="qa" id="faq-alpha">
             <summary><span class="qa-q">What is the alpha, and how do I get access?</span></summary>
             <div class="qa-a">
-              <p>The alpha is an early test version of Learner Credential Wallet. Use it with the test badge we send you, to see how the wallet and your Portable Web Space work together. Don't use it for real records: it may stop working, and when the alpha ends, your account and everything in it are deleted. We'll email you the date well in advance, so you can download a copy first. A version you can use for your real credentials is planned for early 2027.</p>
+              <p>The alpha is an early test version of Learner Credential Wallet. Use it with the test badge we send you, to see how the wallet and your Portable Web Space work together. Don't use it for your real credentials: it may stop working, and when the alpha ends, your account and everything in it are deleted. We'll email you the date well in advance, so you can download a copy first. <span data-ph="real-credentials-date">A version you can use for your real credentials is planned for early 2027.</span></p>
               <p><a href="#get-access" data-focus="access-name">Request early access</a>, and we'll email you a code that's just for you. If lots of people sign up at once, you may wait until we let the next group in.</p>
             </div>
           </details>
@@ -866,11 +738,11 @@ ol.steps span{color:var(--ink-2)}
           </div>
           <div class="tool">
             <h3 class="tool-name">Vendors and issuers</h3>
-            <p>If you issue credentials or build the systems that do, we want to help you succeed. Vendor testing starts <span data-ph="vendors-when">in spring</span>. <span data-ph="vendors-how">How to take part, to come.</span></p>
+            <p>If you issue credentials or build the systems that do, we want to help you succeed. Vendor testing starts <span data-ph="vendors-when">in spring</span>.<span data-ph="vendors-how"></span></p>
           </div>
           <div class="tool">
             <h3 class="tool-name">Schools and community organizations</h3>
-            <p>Want to explain this to the learners you work with, or follow along as it grows? <span data-ph="partners-how">How partners can take part, to come.</span></p>
+            <p>Want to explain this to the learners you work with, or follow along as it grows?<span data-ph="partners-how"></span></p>
             <div class="tool-links"><a href="https://dccommons.org/#contact" target="_blank" rel="noopener">Get in touch</a></div>
           </div>
           <div class="tool">
@@ -912,7 +784,7 @@ ol.steps span{color:var(--ink-2)}
           </div>
           <div class="tool tool-wide code">
             <h3 class="tool-name">The code</h3>
-            <p data-ph="repo-list">The repositories behind the alpha, all public on GitHub and MIT licensed.</p>
+            <p>The repositories behind the alpha, all public on GitHub and MIT licensed.</p>
             <div class="repo-groups">
               <div>
                 <h4 class="part-name">The web wallet</h4>
@@ -988,50 +860,14 @@ var LCW_START_HASH = location.hash;
   var narrow=window.matchMedia('(max-width: 860px)'), onNarrow=function(m){ if(!m.matches){ setMenu(false); } };
   if(narrow.addEventListener){ narrow.addEventListener('change', onNarrow); } else { narrow.addListener(onNarrow); }
 
-  var ax=document.getElementById('ax'), axBtn=document.getElementById('ax-btn'), axReset=document.getElementById('ax-reset');
-  var nl=document.getElementById('ax-note-l'), nr=document.getElementById('ax-note-r'), axStep=document.getElementById('ax-step'), axGoal=document.getElementById('ax-goal');
-  var axState=0;
-  function axRender(){
-    ax.classList.toggle('removed', axState>=1);
-    ax.classList.toggle('back', axState===2);
-    ax.querySelector('.ax-left .ax-app').setAttribute('aria-hidden', String(axState>=1));
-    ax.querySelector('.ax-left .ax-gone').setAttribute('aria-hidden', String(axState===0));
-    ax.querySelector('.ax-right .ax-open').setAttribute('aria-hidden', String(axState===1));
-    axGoal.classList.toggle('on', axState>=1);
-    if(axState===0){
-      axBtn.textContent='The app shuts down'; axBtn.hidden=false; axReset.hidden=true; axStep.textContent='Step 1 of 3';
-      nl.className='ax-note'; nl.innerHTML='The app holds them.';
-      nr.className='ax-note'; nr.innerHTML='Her wallet opens her space.';
-    } else if(axState===1){
-      axBtn.textContent='Open it with another wallet'; axReset.hidden=false; axStep.textContent='Step 2 of 3';
-      nl.className='ax-note bad'; nl.innerHTML='<b>Gone</b>, along with the app’s account.';
-      nr.className='ax-note good'; nr.innerHTML='<b>Still here.</b> The space is Maya’s, not the app’s.';
-    } else {
-      axBtn.hidden=true; axReset.hidden=false; axStep.textContent='Step 3 of 3';
-      nl.className='ax-note bad'; nl.innerHTML='<b>Still gone.</b> There’s no account left to open.';
-      nr.className='ax-note good'; nr.innerHTML='<b>Back</b>, in another wallet. Same space, same credentials.';
-    }
-  }
-  var axLive=document.getElementById('ax-live'), axHeader=document.querySelector('.site-header');
-  var axReduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // Screen readers hear both outcomes, not just the step count
-  function axAnnounce(){
-    axLive.textContent=axStep.textContent+'. In an app’s account: '+nl.textContent+' In Maya’s own space: '+nr.textContent+(axState>=1?' '+axGoal.textContent:'');
-  }
-  // On short screens the button can sit below the columns it changes: bring them into view
-  function axShow(){
-    var top=ax.getBoundingClientRect().top;
-    if(top<axHeader.offsetHeight){ ax.scrollIntoView({block:'start',behavior:axReduced?'auto':'smooth'}); }
-  }
-  axBtn.addEventListener('click', function(){ axState=Math.min(2,axState+1); axRender(); axAnnounce(); axShow(); if(axBtn.hidden){ axReset.focus(); } });
-  axReset.addEventListener('click', function(){ axState=0; axRender(); axAnnounce(); axShow(); axBtn.focus(); });
-  axRender();
+  var siteHeader=document.querySelector('.site-header');
+  var reducedMotion=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // The "How it works" diagram: plays once, in reading order, when it is fully in view
   // (or fills the screen, on phones where it is taller than the screen). Reduced motion, or no
   // IntersectionObserver, leaves it unarmed: the final state shows straight away.
   var flow=document.querySelector('.flow');
-  if(flow && !axReduced && 'IntersectionObserver' in window){
+  if(flow && !reducedMotion && 'IntersectionObserver' in window){
     flow.classList.add('is-armed');
     var seq=function(n){ return flow.querySelector('[data-seq="'+n+'"]'); };
     var landing=flow.querySelector('.f-space .f-cr.out'), tick=flow.querySelector('.f-ok');
@@ -1048,14 +884,14 @@ var LCW_START_HASH = location.hash;
     var io=new IntersectionObserver(function(entries){
       var e=entries[0];
       if(played){ return; }
-      var room=window.innerHeight-axHeader.offsetHeight;
+      var room=window.innerHeight-siteHeader.offsetHeight;
       var fullyShown=e.intersectionRect.height>=0.9*Math.min(room, e.boundingClientRect.height);
-      var scrolledPast=e.boundingClientRect.top<axHeader.offsetHeight && e.boundingClientRect.bottom<window.innerHeight*0.5;
+      var scrolledPast=e.boundingClientRect.top<siteHeader.offsetHeight && e.boundingClientRect.bottom<window.innerHeight*0.5;
       if(fullyShown || scrolledPast){
         played=true; io.disconnect();
         steps.forEach(function(st){ setTimeout(st[1], st[0]); });
       }
-    }, {rootMargin:'-'+axHeader.offsetHeight+'px 0px 0px 0px', threshold:Array.from({length:51},function(_,i){ return i/50; })});
+    }, {rootMargin:'-'+siteHeader.offsetHeight+'px 0px 0px 0px', threshold:Array.from({length:51},function(_,i){ return i/50; })});
     io.observe(flow);
   }
   document.querySelectorAll('a[href="#"]').forEach(function(a){ a.addEventListener('click', function(e){ e.preventDefault(); }); });

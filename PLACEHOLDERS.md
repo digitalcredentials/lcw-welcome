@@ -10,7 +10,7 @@ Where Legal's wording comes from is tracked in [#1](https://github.com/digitalcr
 
 | ID | Where | Says now |
 |---|---|---|
-| `alpha-status` | Top of the page, the "Alpha" box | Try the wallet with our test badge, not your real credentials. Things may go wrong while it runs, and when the alpha ends, every account and everything in it is deleted. |
+| `alpha-status` | Top of the page, the "Alpha" box | Try it with our test badge, not your real credentials. When the alpha ends, your account and everything in it are deleted. |
 | `signup-privacy` | Try it, under the sign-up form | We use your name, email and organization only to run and improve the alpha. See the privacy notice. |
 | `notice-offline` | Try it, list of notices | We don't plan to change or reset the alpha while it runs, but we may take it offline if something goes seriously wrong. |
 | `notice-deletion` | Try it, list of notices | When the alpha ends, we delete every account and everything in it. We'll email you the date well in advance, so you can download a copy first. |
@@ -30,8 +30,7 @@ Not on this page, so not marked: the feedback Google Form's description ends "We
 
 | ID | Where | Says now | Waiting on |
 |---|---|---|---|
-| `alpha-end-date` | Top of the page, the "Alpha" box | End date to come. | The date the alpha ends |
-| `real-credentials-date` | Top of the page, the "Alpha" box | A version for your real credentials is planned for early 2027. | Confirming the timing |
+| `real-credentials-date` | FAQ, "What is the alpha, and how do I get access?" | A version you can use for your real credentials is planned for early 2027. | Confirming the timing |
 | `tip-same-browser` | Try it, the tip under "What happens next" | Tip: sign in on the same computer and browser you used to set up your wallet. That's where your badge is offered. | Remove once an empty wallet offers the badge in any browser ([lcw-front-end#223](https://github.com/digitalcredentials/lcw-front-end/issues/223)) |
 | `wallet-link` | Try it, "Open the alpha wallet" | Links to https://alpha.lcw.app/#/login | alpha.lcw.app goes live at launch: check the link works then |
 | `faq-phone` | FAQ, "I already use the Learner Credential Wallet phone app" | Nothing changes for now. The alpha is a separate test, so keep using the phone app for your real credentials. Schools that send credentials to the phone app keep sending them there. | Confirming the answer |
@@ -41,9 +40,8 @@ Not on this page, so not marked: the feedback Google Form's description ends "We
 | `faq-json` | FAQ, "What's the 'Credential JSON' box in Add Credential for?" | Don't edit it: a credential is signed, so any change means it won't show as verified. | James to confirm. Changing only spacing or line breaks may not matter, so "Don't change what it says" may be more accurate. |
 | `blog-link` | Get involved, "Read the blog post" | Why we're building the wallet this way. (No link.) | The blog post, then its link |
 | `vendors-when` | Get involved, "Vendors and issuers" | in spring | Confirming when vendor testing starts |
-| `vendors-how` | Get involved, "Vendors and issuers" | How to take part, to come. | How vendors and issuers take part |
-| `partners-how` | Get involved, "Schools and community organizations" | How partners can take part, to come. | How partners take part |
-| `repo-list` | Go deeper, "The code" | The list of eight repositories, "all public on GitHub and MIT licensed" | James to check the list. Not listed, for him to decide: batch-issuer-ui (moving out of the wallet in [lcw-front-end#193](https://github.com/digitalcredentials/lcw-front-end/issues/193)), lcw-admin-front-end and lcw-admin-back-end. |
+| `vendors-how` | Get involved, "Vendors and issuers" | Nothing yet: an empty marker at the end of the paragraph, where how to take part goes | How vendors and issuers take part |
+| `partners-how` | Get involved, "Schools and community organizations" | Nothing yet: an empty marker at the end of the paragraph, where how to take part goes | How partners take part |
 | `standards-link` | Go deeper, "Interoperability standards" | Describes a list of standards but doesn't link to one | dccommons.org/standards, then a link to it |
 | `signup-too-many` | Try it, sign-up form, when one network has sent too many sign-ups in an hour | Too many sign-ups from your network. Please try again in an hour. | Signing off the wording, then adding it to the prototype |
 | `signup-failed` | Try it, sign-up form, when the sign-up service fails or can't be reached | We couldn't sign you up just now. Please try again in a few minutes. | Signing off the wording, then adding it to the prototype |
