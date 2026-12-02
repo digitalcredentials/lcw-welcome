@@ -147,6 +147,19 @@ If they were among the first 100, their place isn't given back (see "Before laun
 
 If they were invited, ask James to remove the codes issued to their address in lcw-back-end too: all of them, since a request to make a code that timed out can leave an extra one. Otherwise their code keeps working, and if they signed up again they'd get a second one, since this service no longer remembers the first.
 
+If an admin ever put them back in the queue from the admin console, its activity log keeps their email in that record. List their records, then delete each one by its `createdAt`:
+
+```bash
+aws dynamodb query --table-name lcw-admin-audit \
+  --key-condition-expression "targetEmail = :e" \
+  --expression-attribute-values '{":e":{"S":"person@example.org"}}' \
+  --projection-expression "createdAt, #a" --expression-attribute-names '{"#a":"action"}'
+aws dynamodb delete-item --table-name lcw-admin-audit \
+  --key '{"targetEmail":{"S":"person@example.org"},"createdAt":{"S":"<createdAt from the list>"}}'
+```
+
+Only put-backs name a sign-up's email there; invite runs keep counts, not names. Like the sign-ups table, the activity log's point-in-time backups keep a copy for up to 35 days.
+
 ## Failed sign-ups
 
 When SES refuses an address 3 times in "invite the next N" runs, its sign-up is set aside as `failed`, so it doesn't hold up the queue. Outages don't count toward this. SES gives the same refusal for a bad sender address, so if several are set aside at once with "3 invites failed in a row", check `FromEmail`, fix it, and put them all back. To list them:
